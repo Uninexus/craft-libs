@@ -118,7 +118,8 @@ enum Slot {
     Resolve,
     /// The balloon button that deletes the thread.
     Delete,
-    /// The badge of the reviewer status at this index of the thread's statuses.
+    /// The badge of a reviewer status: the thread's, by index, then the replies' in the order
+    /// the row lays them.
     Status(usize),
 }
 
@@ -217,6 +218,8 @@ pub(crate) struct CommentRow<'r> {
     buttons: [Vec2; PUSH_BUTTONS],
     /// The sizes the status badges measured, in the order of the thread's statuses, for the paint of the same pass.
     badges: Vec<Vec2>,
+    /// The statuses badged under replies, by message index.
+    reply_badges: Vec<(usize, Vec<ReviewerStatus>)>,
     /// The messages whose "..." button the parts step declared.
     mores: Vec<usize>,
     /// Each reply's index and its rect on the screen, from the parts step.
@@ -246,6 +249,7 @@ impl<'r> CommentRow<'r> {
             heights: [0.0; 2],
             buttons: [Vec2::ZERO; PUSH_BUTTONS],
             badges: Vec::new(),
+            reply_badges: Vec::new(),
             mores: Vec::new(),
             replies: Vec::new(),
             events: Vec::new(),
@@ -277,6 +281,12 @@ impl<'r> CommentRow<'r> {
         self.selected = selected;
         self.editable = editable;
         self.now = now;
+        self
+    }
+
+    /// The statuses badged under replies, by message index.
+    pub(crate) fn reply_badges(mut self, badges: Vec<(usize, Vec<ReviewerStatus>)>) -> Self {
+        self.reply_badges = badges;
         self
     }
 
@@ -398,7 +408,8 @@ impl CommentRow<'_> {
         // The comment's text and badges sit under the author's name, not under the kind disc.
         let under = Line { at: Pos2::new(name_at, y), room: (width - pad - name_at).max(h) };
         y = self.message(0, thread, st, under, &words, sink) + gap;
-        y = self.statuses(thread, st, Line { at: Pos2::new(name_at, y), room: under.room }, &words, sink);
+        y = self.statuses(&thread.statuses, 0, st, Line { at: Pos2::new(name_at, y), room: under.room }, &words, sink);
+        let mut badged = thread.statuses.len();
         // The thread line runs from the kind disc down through the replies' avatars.
         let line_x = pad + h / 2.0;
         let mut joined = pad + h;
@@ -430,7 +441,12 @@ impl CommentRow<'_> {
                 sink.button(Slot::More(index), square(Pos2::new(width - pad - h, y), h), "more", &words.more, false);
             }
             y += h.max(head) + gap;
-            let bottom = self.message(index, thread, st, Line { at: Pos2::new(x, y), room: width - pad - x }, &words, sink);
+            let mut bottom = self.message(index, thread, st, Line { at: Pos2::new(x, y), room: width - pad - x }, &words, sink);
+            if let Some((_, statuses)) = self.reply_badges.iter().find(|(at, _)| *at == index) {
+                let line = Line { at: Pos2::new(x, bottom + gap), room: width - pad - x };
+                bottom = self.statuses(statuses, badged, st, line, &words, sink) - st.gap;
+                badged += statuses.len();
+            }
             sink.reply(index, Rect::from_min_max(Pos2::new(pad, top), Pos2::new(width - pad, bottom)));
             y = bottom + gap;
         }
@@ -458,23 +474,32 @@ impl CommentRow<'_> {
     }
 
     /// One badge per reviewer's status, in lines from `line.at` that wrap at `line.room`; a badge wider than the room
-    /// takes the room and cuts its text. Returns where the next part starts.
-    fn statuses(&self, thread: &CommentThread, st: &CommentRowStyle, line: Line, words: &CommentsWords, sink: &mut dyn Sink) -> f32 {
+    /// takes the room and cuts its text. `first` is the first badge's slot. Returns where the next part starts.
+    fn statuses(
+        &self,
+        statuses: &[ReviewerStatus],
+        first: usize,
+        st: &CommentRowStyle,
+        line: Line,
+        words: &CommentsWords,
+        sink: &mut dyn Sink,
+    ) -> f32 {
         let Line { at, room } = line;
-        if thread.statuses.is_empty() {
+        if statuses.is_empty() {
             return at.y;
         }
         let (mut x, mut y, mut tallest) = (at.x, at.y, 0.0_f32);
-        for (index, reviewer) in thread.statuses.iter().enumerate() {
+        for (index, reviewer) in statuses.iter().enumerate() {
+            let slot = Slot::Status(first + index);
             let label = reviewer_label(words, reviewer);
-            let size = sink.badge_size(Slot::Status(index), &label);
+            let size = sink.badge_size(slot, &label);
             if x > at.x && x + size.x > at.x + room {
                 y += tallest + st.gap;
                 x = at.x;
                 tallest = 0.0;
             }
             let width = size.x.min(at.x + room - x);
-            sink.badge(Slot::Status(index), Rect::from_min_size(Pos2::new(x, y), vec2(width, size.y)), &label, reviewer.status);
+            sink.badge(slot, Rect::from_min_size(Pos2::new(x, y), vec2(width, size.y)), &label, reviewer.status);
             x += width + st.gap;
             tallest = tallest.max(size.y);
         }

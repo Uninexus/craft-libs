@@ -33,7 +33,7 @@ use egui::{Pos2, Response, Ui};
 
 use super::annotate::{AnnotateWords, PALETTE};
 use crate::annotate::AnnotationKind;
-use crate::comments::{CommentFilter, CommentSort, CommentThread, PageOrder, ReviewStatus, ThreadId, matches, sort_threads};
+use crate::comments::{CommentFilter, CommentSort, CommentThread, PageOrder, ReviewStatus, ReviewerStatus, ThreadId, matches, sort_threads};
 
 use list::{CardKey, CommentList, RowEntry, Rows};
 use menus::{card_menu, filter_menu, pages_menu, sort_menu};
@@ -311,7 +311,11 @@ pub struct CommentsPanel<'a, H: Value = NoHostRow> {
     reply_submit: SubmitKey,
     select_mode: SelectMode,
     host_rows: Option<HostRows<'a, H>>,
+    reply_badges: Option<ReplyBadges<'a>>,
 }
+
+/// The statuses to badge under a reply, from the thread and the reply's message index.
+type ReplyBadges<'a> = Box<dyn Fn(&CommentThread, usize) -> Vec<ReviewerStatus> + 'a>;
 
 /// The host row type of a panel whose cards' menus take no host rows: it has no value.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -345,13 +349,27 @@ impl<'a> CommentsPanel<'a> {
             reply_submit: SubmitKey::default(),
             select_mode: SelectMode::Single,
             host_rows: None,
+            reply_badges: None,
         }
     }
 
     /// The rows a card's menu appends behind a separator, from the thread and the card's message index; a row the
     /// user picks is reported as `CommentsPanelOutput::host`.
     pub fn card_rows<H: Value>(self, rows: impl Fn(&CommentThread, usize) -> Vec<Entry<H>> + 'a) -> CommentsPanel<'a, H> {
-        let CommentsPanel { label, threads, state, read_only, now, page_label, header, page_order, reply_submit, select_mode, host_rows: _ } = self;
+        let CommentsPanel {
+            label,
+            threads,
+            state,
+            read_only,
+            now,
+            page_label,
+            header,
+            page_order,
+            reply_submit,
+            select_mode,
+            host_rows: _,
+            reply_badges,
+        } = self;
         CommentsPanel {
             label,
             threads,
@@ -364,11 +382,20 @@ impl<'a> CommentsPanel<'a> {
             reply_submit,
             select_mode,
             host_rows: Some(Box::new(rows)),
+            reply_badges,
         }
     }
 }
 
 impl<'a, H: Value> CommentsPanel<'a, H> {
+    /// A badge under a reply for each status `statuses` gives for it (the thread and the reply's
+    /// message index), as the comment has for [`CommentThread::statuses`]. It is asked for each
+    /// reply of each card shown, every pass.
+    pub fn reply_badges(mut self, statuses: impl Fn(&CommentThread, usize) -> Vec<ReviewerStatus> + 'a) -> Self {
+        self.reply_badges = Some(Box::new(statuses));
+        self
+    }
+
     /// Who draws the header.
     pub fn header(mut self, header: CommentsHeader) -> Self {
         self.header = header;
@@ -616,7 +643,20 @@ fn group_of(
 impl<H: Value> CommentsPanel<'_, H> {
     /// Shows the panel and reports what the user did.
     pub fn show(self, ui: &mut Ui) -> CommentsPanelOutput<H> {
-        let CommentsPanel { label, threads, state, read_only, now, page_label, header, page_order, reply_submit, select_mode, host_rows } = self;
+        let CommentsPanel {
+            label,
+            threads,
+            state,
+            read_only,
+            now,
+            page_label,
+            header,
+            page_order,
+            reply_submit,
+            select_mode,
+            host_rows,
+            reply_badges,
+        } = self;
         let env = Env::of(ui);
         let words = env.words::<CommentsWords>();
         let kinds = env.words::<AnnotateWords>();
@@ -717,6 +757,9 @@ impl<H: Value> CommentsPanel<'_, H> {
                         .focus_reply(is_lead && item.row.activated_by_key)
                         .submit_key(reply_submit)
                         .drafts(editing, if is_lead { reply } else { "" })
+                        .reply_badges(reply_badges.as_ref().map_or_else(Vec::new, |statuses| {
+                            (1..thread.messages.len()).map(|index| (index, statuses(thread, index))).filter(|(_, given)| !given.is_empty()).collect()
+                        }))
                 }
             });
             let list = out.response.clone();

@@ -147,7 +147,8 @@ pub struct CommentThread {
     /// Each reviewer's latest status, oldest first.
     pub statuses: Vec<ReviewerStatus>,
     /// The statuses reviewers set on the thread's replies rather than on the comment: the search finds their text,
-    /// and the card shows only [`statuses`](Self::statuses).
+    /// and the card badges only [`statuses`](Self::statuses) unless the panel is given
+    /// `reply_badges`, which says which reply each is of.
     #[serde(default)]
     pub reply_statuses: Vec<ReviewerStatus>,
     /// Acrobat's per-comment checkmark.

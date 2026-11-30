@@ -36,6 +36,36 @@ fn root_delete_respects_its_deletable_flag() {
     assert!(fixture.tree().is_disabled_key(delete.node), "the root and its descendants cannot be deleted");
 }
 
+/// A host's reply badges show under the reply they are of, above the next one.
+#[trial]
+fn a_reply_shows_the_badges_the_host_gives_it() {
+    let mut item = thread(1, 1, "Comment");
+    item.messages.push(message("Bo", "First reply"));
+    item.messages.push(message("Cy", "Second reply"));
+    let mut state = CommentsPanelState::default();
+    state.selected = Selection::single(ThreadId(1));
+    let mut fixture = Fixture::new(move |ui| {
+        let _ = CommentsPanel::new("Comments", std::slice::from_ref(&item), &mut state)
+            .reply_badges(|_, index| match index {
+                1 => vec![ReviewerStatus { reviewer: "Ada".into(), status: ReviewStatus::Accepted, text: String::new() }],
+                _ => Vec::new(),
+            })
+            .show(ui);
+    });
+    fixture.settle();
+    let badge = fixture.by_label("Ada: Accepted").expect("the badge").rect;
+    let reply = |text: &str| {
+        fixture
+            .by_role(Role::GROUP)
+            .into_iter()
+            .find(|row| fixture.tree().name_of(row.node).is_some_and(|name| name.contains(text)))
+            .expect("a reply row")
+            .rect
+    };
+    let (first, second) = (reply("First reply"), reply("Second reply"));
+    assert!(first.contains(badge.center()) && badge.bottom() <= second.top(), "{first:?} {badge:?} {second:?}");
+}
+
 /// A locked comment does not prevent editing or deleting its separate reply.
 #[trial]
 fn a_locked_comment_still_offers_reply_actions() {
