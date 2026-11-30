@@ -107,6 +107,127 @@ impl PageSource for SmallPages {
     }
 }
 
+/// Whether the view shows a horizontal scroll bar at `zoom` in a window 900 wide.
+fn has_horizontal_bar(zoom: f64) -> bool {
+    let (fixture, _, _) = layout_rig(
+        3,
+        state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = zoom;
+        }),
+    );
+    horizontal_bar(&fixture).is_some()
+}
+
+#[trial]
+fn the_horizontal_bar_shows_only_when_the_pages_are_wider_than_the_view() {
+    assert!(!has_horizontal_bar(0.5), "pages that fit the width need no horizontal bar");
+    assert!(has_horizontal_bar(3.0), "pages wider than the view scroll sideways");
+}
+
+#[trial]
+fn floating_page_scrollbars_use_narrower_tracks_and_keep_the_same_page_layout() {
+    let measure = |floating: bool| {
+        let pages = DemoPages::new(4);
+        let mut state = state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = 2.0;
+        });
+        let page = Rc::new(RefCell::new(egui::Rect::NOTHING));
+        let drawn = Rc::clone(&page);
+        let mut fixture = Fixture::new(move |ui| {
+            let view = PageView::new("Pages", &pages, &mut state, PAPER);
+            let shown = if floating { view.floating_scrollbars() } else { view }.show(ui, |_, _| {});
+            *drawn.borrow_mut() = shown.pages[0].rect;
+        });
+        fixture.room(vec2(900.0, 600.0)).idle(3);
+        let horizontal = horizontal_bar(&fixture).expect("wide pages scroll sideways");
+        let vertical = fixture
+            .by_role(Role::SCROLL_BAR)
+            .into_iter()
+            .map(|node| node.rect)
+            .find(|rect| rect.height() > rect.width())
+            .expect("long documents scroll vertically");
+        let initial = *page.borrow();
+        if floating {
+            // Hover the thumb at the start of each track, then drag from inside its hover area.
+            for (grab, delta) in [
+                (pos2(horizontal.left() + 4.0, horizontal.center().y), vec2(35.0, 0.0)),
+                (pos2(vertical.center().x, vertical.top() + 4.0), vec2(0.0, 35.0)),
+            ] {
+                fixture.frame(vec![craft_ui::testing::pointer::moved(grab)]);
+                let before = page.borrow().min;
+                fixture.drag_hold_at(grab, delta).release_at(grab + delta).idle(2);
+                let moved = before - page.borrow().min;
+                assert!(moved.dot(delta) > 1.0, "the thumb drag must scroll its own axis: {delta:?} -> {moved:?}");
+            }
+        }
+        (horizontal.height(), vertical.width(), initial)
+    };
+    let (float_h, float_v, float_page) = measure(true);
+    let (dock_h, dock_v, dock_page) = measure(false);
+    assert!(float_h < dock_h && float_v < dock_v);
+    assert_eq!(float_page, dock_page);
+}
+
+/// The horizontal scroll bar the fixture shows, if any.
+fn horizontal_bar(fixture: &Fixture) -> Option<egui::Rect> {
+    fixture.by_role(Role::SCROLL_BAR).iter().map(|bar| bar.rect).find(|rect| rect.width() > rect.height())
+}
+
+#[trial]
+fn a_horizontal_thumb_held_while_the_pages_come_to_fit_keeps_its_bar_until_the_release() {
+    let (mut fixture, state, _) = layout_rig(
+        3,
+        state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = 3.0;
+        }),
+    );
+    let bar = horizontal_bar(&fixture).expect("pages wider than the view have a horizontal bar");
+    // The view starts at the left edge, so the thumb is at the start of the track.
+    let from = pos2(bar.left() + 4.0, bar.center().y);
+    fixture.drag_hold_at(from, vec2(20.0, 0.0));
+    state.borrow_mut().zoom = 0.5;
+    fixture.idle(3);
+    assert!(horizontal_bar(&fixture).is_some(), "the held thumb keeps its bar, so its release reaches it");
+    fixture.release_at(from + vec2(20.0, 0.0)).idle(2);
+    assert!(horizontal_bar(&fixture).is_none(), "after the release, pages that fit have no horizontal bar");
+}
+
+#[trial]
+fn a_horizontal_thumb_released_while_the_bars_are_not_shown_leaves_no_bar_behind() {
+    let state = Rc::new(RefCell::new(state_with(|s| {
+        s.fit = Fit::None;
+        s.zoom = 3.0;
+    })));
+    let full_screen = Rc::new(Cell::new(false));
+    let (kept, edge_to_edge) = (Rc::clone(&state), Rc::clone(&full_screen));
+    let pages = DemoPages::new(3);
+    let mut fixture = Fixture::new(move |ui| {
+        let mut now = kept.borrow().clone();
+        PageView::new("Pages", &pages, &mut now, PAPER).options(LayoutOptions::ACROBAT).fill_screen(edge_to_edge.get()).show(ui, |_, _| ());
+        *kept.borrow_mut() = now;
+    });
+    fixture.room(vec2(900.0, 600.0));
+    fixture.settle();
+    let bar = horizontal_bar(&fixture).expect("pages wider than the view have a horizontal bar");
+    let from = pos2(bar.left() + 4.0, bar.center().y);
+    fixture.drag_hold_at(from, vec2(20.0, 0.0));
+    // Full screen mid-drag: the bars go, and the release can't reach them.
+    full_screen.set(true);
+    fixture.idle(2);
+    fixture.release_at(from + vec2(20.0, 0.0)).idle(2);
+    full_screen.set(false);
+    {
+        let mut state = state.borrow_mut();
+        state.fit = Fit::None;
+        state.zoom = 0.5;
+    }
+    fixture.idle(3);
+    assert!(horizontal_bar(&fixture).is_none(), "a press that ended unseen leaves no horizontal bar over pages that fit");
+}
+
 #[trial]
 fn go_to_a_narrow_page_brings_it_back_into_horizontal_view() {
     let Rig { mut fixture, state, out, .. } = rig_over(
@@ -411,6 +532,29 @@ fn assert_centre_kept(out: &Out, before: (usize, kurbo::Point), what: &str) {
         (now.x - centre.x).abs() < 1.0 && (now.y - centre.y).abs() < 1.0,
         "{what}: {point:?} of page {page} is at {now:?}, the centre at {centre:?}"
     );
+}
+
+/// A zoom entered in a toolbar draws the page in its final position immediately. A pass at
+/// the new scale with the old offset makes the page jump sideways and vertically on the next frame.
+#[trial]
+fn a_written_zoom_draws_the_anchored_page_on_its_first_frame() {
+    let mut view = rig(
+        5,
+        state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = 1.0;
+        }),
+    );
+    for (fit, zoom) in [(Fit::None, 2.0), (Fit::None, 1.0), (Fit::Width, 1.0), (Fit::None, 2.0)] {
+        view.state.borrow_mut().fit = fit;
+        view.state.borrow_mut().zoom = zoom;
+        view.fixture.idle(1);
+        let first = view.out.borrow().pages[0].rect;
+        view.fixture.idle(2);
+        let settled = view.out.borrow().pages[0].rect;
+        assert!((first.min - settled.min).length() < 1.0, "at {zoom}: first {first:?}, settled {settled:?}");
+        assert!((first.size() - settled.size()).length() < 1.0);
+    }
 }
 
 /// A written zoom keeps the point at the centre; a new room (a panel opened beside the view) refits and keeps the

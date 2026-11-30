@@ -1,6 +1,6 @@
 //! `CanvasScrollbars`: the scroll bars of a canvas (20.6): a horizontal bar along the bottom of the view and a vertical
-//! one along the right, always shown, in the docked look (`ScrollBarKind::Docked`): the thumb has the track's whole
-//! thickness at rest and under the pointer. Document chrome uses inset thumbs, step buttons and a corner.
+//! one along the right. Docked bars have full-width thumbs at rest. Floating bars use the theme's narrower resting
+//! indicators. Document chrome uses inset thumbs, step buttons and a corner.
 //! The thumb is the visible fraction of
 //! the scrollable extent (the document, plus wherever the view has been scrolled past it); drag it to scroll, or press
 //! the track to page by one screenful. With overscroll on, the extent also takes in the pasteboard around the document,
@@ -402,6 +402,10 @@ pub struct CanvasScrollbars<'a> {
     /// horizontal bar or corner is shown.
     #[prop(flag)]
     vertical_only: bool,
+    /// Use floating indicators with a narrow thumb at rest. Document chrome takes precedence.
+    #[prop(flag)]
+    #[style_key]
+    floating: bool,
     /// Wider bars with inset thumbs, step arrows and a corner for a document window.
     #[prop(flag)]
     #[style_key]
@@ -424,6 +428,7 @@ impl<'a> CanvasScrollbars<'a> {
             overscroll: false,
             vertical_only: false,
             document_chrome: false,
+            floating: false,
             tip: None,
             held: None,
         }
@@ -477,7 +482,9 @@ impl<'a> CanvasScrollbars<'a> {
     }
 
     fn bars(&self, view: &CanvasView, rect: Rect, style: &ScrollbarsStyle, held: Option<&HeldThumb>) -> Bars {
-        Bars::of(view, self.document, self.overscroll, !self.vertical_only, rect, style, held)
+        // A horizontal thumb held keeps its bar until the press ends, so its release closes the drag.
+        let horizontal = !self.vertical_only || held.is_some_and(|held| held.on(Axis::X));
+        Bars::of(view, self.document, self.overscroll, horizontal, rect, style, held)
     }
 }
 
@@ -488,8 +495,11 @@ impl Component for CanvasScrollbars<'_> {
     type Output = CanvasScrollbarsOutput;
 
     fn style(cx: &StyleCx<'_>, key: CanvasScrollbarsStyleKey) -> ScrollbarsStyle {
-        let mut look = cx.scroll_bar_of(ScrollBarKind::Docked);
-        look.thickness = cx.tokens.size.icon.md;
+        let kind = if key.floating && !key.document_chrome { ScrollBarKind::Floating } else { ScrollBarKind::Docked };
+        let mut look = cx.scroll_bar_of(kind);
+        if kind == ScrollBarKind::Docked {
+            look.thickness = cx.tokens.size.icon.md;
+        }
         let margin = if key.document_chrome { 0.0 } else { cx.tokens.space.gap.tight };
         let document = key.document_chrome.then(|| {
             let color = &cx.tokens.color;
@@ -547,6 +557,16 @@ impl Component for CanvasScrollbars<'_> {
         }
         let Some(view) = cx.value().copied() else { return };
         let mut held = cx.press_slot::<HeldThumb>().clone();
+        // A press that ended while the bars weren't shown (a full-screen view drops them) never reached them: its thumb
+        // is idle again, and the extent kept for it is stale.
+        let stale = held.as_ref().is_some_and(|held| {
+            let thumb = thumb_of(if held.horizontal { HORIZONTAL } else { VERTICAL });
+            matches!(cx.part(thumb).press.phase, PressPhase::Idle | PressPhase::Hover)
+        });
+        if stale {
+            *cx.press_slot::<HeldThumb>() = None;
+            held = None;
+        }
         let bars = self.bars(&view, cx.rect, cx.style, held.as_ref());
         let mut ended = false;
         let rtl = cx.flow.is_rtl();
