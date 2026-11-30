@@ -20,6 +20,8 @@ const PAGES: usize = 3;
 /// Lines of fixed-width glyphs at the top of a page.
 struct Grid {
     lines: &'static [&'static str],
+    /// The lines that start a paragraph, after the first line's.
+    breaks: &'static [usize],
     reverse_cells: bool,
 }
 
@@ -124,6 +126,14 @@ impl PageTextSource for Grid {
         self.line_of(glyph).map(|(_, range)| range)
     }
 
+    fn paragraph_at(&self, glyph: usize) -> Option<Range<usize>> {
+        let (line, _) = self.line_of(glyph)?;
+        let first = self.breaks.iter().copied().filter(|&at| at <= line).max().unwrap_or(0);
+        let next = self.breaks.iter().copied().filter(|&at| at > line).min().unwrap_or(self.lines.len());
+        let ranges = self.ranges();
+        Some(ranges.get(first)?.start..ranges.get(next.checked_sub(1)?)?.end)
+    }
+
     fn text_of(&self, glyphs: Range<usize>) -> String {
         self.rows(|glyph| glyphs.contains(&glyph))
     }
@@ -149,9 +159,9 @@ impl PageTexts for Doc {
 /// Three pages of text; the middle one unread unless `middle_read`.
 fn doc(middle_read: bool) -> Rc<Doc> {
     Rc::new(Doc(vec![
-        Some(Grid { lines: &["one two three", "four five six"], reverse_cells: false }),
-        middle_read.then_some(Grid { lines: &["seven eight", "nine ten"], reverse_cells: false }),
-        Some(Grid { lines: &["eleven twelve", "thirteen"], reverse_cells: false }),
+        Some(Grid { lines: &["one two three", "four five six"], breaks: &[1], reverse_cells: false }),
+        middle_read.then_some(Grid { lines: &["seven eight", "nine ten"], breaks: &[], reverse_cells: false }),
+        Some(Grid { lines: &["eleven twelve", "thirteen"], breaks: &[], reverse_cells: false }),
     ]))
 }
 
@@ -285,8 +295,9 @@ fn a_run_dragged_across_pages_takes_the_rest_of_the_first_the_middle_whole_and_t
     assert_eq!(glyphs(&past_end, &read), [None, Some(3..19), None]);
 }
 
-/// Quick clicks select the word, the line and the page on the press; a 2- or 3-click drag extends by whole units onto
-/// other pages both ways, the page unit stays on its page; Shift-click extends a run from its anchor onto any page.
+/// Quick clicks select the word, the line, the paragraph and the page on the press; a 2- or 3-click drag extends by
+/// whole units onto other pages both ways, the page unit stays on its page; Shift-click extends a run from its anchor
+/// onto any page.
 #[trial]
 fn click_units_and_their_drags_and_shift_click_extend_a_run() {
     let doc = doc(true);
@@ -296,7 +307,8 @@ fn click_units_and_their_drags_and_shift_click_extend_a_run() {
     // The "w" of "two" on page 0: each press of the run selects before its release.
     let two = rig.at(0, 0, 5);
     rig.fixture.frame(vec![pointer::moved(two)]);
-    for (clicks, selected) in [(1, "w"), (2, "two"), (3, "one two three"), (4, "one two three\nfour five six")] {
+    let units = [(1, "w"), (2, "two"), (3, "one two three"), (4, "one two three"), (5, "one two three\nfour five six")];
+    for (clicks, selected) in units {
         rig.fixture.frame(vec![pointer::press(two)]);
         assert_eq!(text(&rig), selected, "{clicks} quick clicks, on the press");
         rig.fixture.frame(vec![pointer::release(two)]);
@@ -324,9 +336,9 @@ fn click_units_and_their_drags_and_shift_click_extend_a_run() {
     rig.click_drag(rig.at(0, 0, 1), 3, rig.at(1, 0, 2));
     assert_eq!(glyphs(&rig.selection(), &doc), [Some(0..26), Some(0..11), None]);
 
-    // Four clicks on page 1 dragged onto page 2: the page unit stays on its page.
+    // Five clicks on page 1 dragged onto page 2: the page unit stays on its page.
     rig.pause();
-    rig.click_drag(rig.at(1, 0, 2), 4, rig.at(2, 0, 2));
+    rig.click_drag(rig.at(1, 0, 2), 5, rig.at(2, 0, 2));
     assert_eq!(rig.selection().pages(), 1..=1);
     assert_eq!(text(&rig), "seven eight\nnine ten");
 
@@ -348,6 +360,37 @@ fn click_units_and_their_drags_and_shift_click_extend_a_run() {
     assert_eq!(text(&rig), "ne two three\nfour f");
 }
 
+/// Four clicks select the paragraph; the drag takes whole paragraphs, forwards, back and onto another page, and never a
+/// pick of visual rows.
+#[trial]
+fn four_clicks_select_a_paragraph_and_their_drag_extends_by_paragraphs() {
+    let page = |reverse_cells| Some(Grid { lines: &["aa bb", "cc", "dd", "ee ff", "gg", "hh"], breaks: &[2, 4], reverse_cells });
+    let doc = Rc::new(Doc(vec![page(false), page(false), None]));
+    let mut rig = Rig::new(Rc::clone(&doc));
+    let text = |rig: &Rig| rig.selection().text(&*doc).expect("every covered page is read");
+
+    rig.click_drag(rig.at(0, 2, 0), 4, rig.at(0, 2, 0));
+    assert_eq!(text(&rig), "dd\nee ff");
+
+    rig.pause();
+    rig.click_drag(rig.at(0, 2, 0), 4, rig.at(0, 4, 0));
+    assert_eq!(text(&rig), "dd\nee ff\ngg\nhh");
+
+    rig.pause();
+    rig.click_drag(rig.at(0, 2, 0), 4, rig.at(0, 1, 0));
+    assert_eq!(text(&rig), "aa bb\ncc\ndd\nee ff");
+
+    rig.pause();
+    rig.click_drag(rig.at(0, 4, 0), 4, rig.at(1, 1, 0));
+    assert_eq!(rig.selection().pages(), 0..=1);
+    assert_eq!(text(&rig), "gg\nhh\naa bb\ncc");
+
+    // A page that picks visual rows for word and line drags: a paragraph drag stays a run in reading order.
+    let mut rig = Rig::new(Rc::new(Doc(vec![page(true), None, None])));
+    rig.click_drag(rig.at(0, 2, 0), 4, rig.at(0, 4, 0));
+    assert!(matches!(rig.selection().span, TextSpan::Run { end_x: None, .. }), "{:?}", rig.selection());
+}
+
 #[trial]
 fn same_page_drag_keeps_its_visual_endpoint() {
     let doc = doc(true);
@@ -365,7 +408,7 @@ fn same_page_word_drag_keeps_the_visual_endpoint_and_both_words() {
 
 #[trial]
 fn a_word_drag_follows_visual_cell_order_when_reading_order_is_reversed() {
-    let doc = Rc::new(Doc(vec![Some(Grid { lines: &["one two"], reverse_cells: true }), None, None]));
+    let doc = Rc::new(Doc(vec![Some(Grid { lines: &["one two"], breaks: &[], reverse_cells: true }), None, None]));
     let mut rig = Rig::new(doc);
     rig.click_drag(rig.at(0, 0, 1), 2, rig.at(0, 0, 5));
     assert!(matches!(rig.selection().span, TextSpan::Run { anchor: 4, head: 2, end_x: Some(_), .. }));

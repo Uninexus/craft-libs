@@ -1,7 +1,7 @@
 //! `TextSelectTool`: selecting text on a rendered page (Acrobat's Select tool, a craft-ui canvas tool): drag across
 //! glyphs in reading order, Alt-drag (or the app's Column Select tool) for the glyphs inside a rectangle,
-//! double-click a word, triple-click a line, four clicks the page; the selection highlighted. Find matches are painted
-//! by [`TextMarks`], a canvas control the app shows in the page body under any tool.
+//! double-click a word, triple-click a line, four clicks a paragraph, five the page; the selection highlighted. Find
+//! matches are painted by [`TextMarks`], a canvas control the app shows in the page body under any tool.
 //!
 //! The page's text comes from the app ([`PageTextSource`]: PdfCraft's extracted text layer); the layer keeps no text.
 
@@ -38,6 +38,12 @@ pub trait PageTextSource {
     fn word_at(&self, glyph: usize) -> Option<Range<usize>>;
     /// The line around a glyph, as a glyph range.
     fn line_at(&self, glyph: usize) -> Option<Range<usize>>;
+    /// The paragraph around a glyph, as a glyph range. A source that does not tell paragraphs apart gives the whole
+    /// page, as this default does.
+    fn paragraph_at(&self, glyph: usize) -> Option<Range<usize>> {
+        let _ = glyph;
+        Some(0..self.glyph_count()).filter(|page| !page.is_empty())
+    }
     /// The text of `glyphs` as Copy puts it on the clipboard (lines joined with newlines).
     fn text_of(&self, glyphs: Range<usize>) -> String;
     /// The text of a column selection, one line per row.
@@ -201,13 +207,14 @@ fn runs(glyphs: &[usize]) -> Vec<Range<usize>> {
     runs
 }
 
-/// The glyphs `clicks` quick clicks select around `glyph`: 2 the word, 3 the line, 4 or more the page.
+/// The glyphs `clicks` quick clicks select around `glyph`: 2 the word, 3 the line, 4 the paragraph, 5 or more the page.
 // pdfcraft: crates/ui-egui/src/canvas/selection.rs:47 `click_unit`.
 pub fn click_unit(text: &dyn PageTextSource, clicks: u32, glyph: usize) -> Option<Range<usize>> {
     match clicks {
         2 => text.word_at(glyph),
         3 => text.line_at(glyph),
-        4.. => Some(0..text.glyph_count()).filter(|page| !page.is_empty()),
+        4 => text.paragraph_at(glyph),
+        5.. => Some(0..text.glyph_count()).filter(|page| !page.is_empty()),
         _ => None,
     }
 }
@@ -336,10 +343,10 @@ fn paint_marks(
 /// - Press and drag with the primary button selects ([`TextSpan::Run`], anchored at the press's glyph, its head on
 ///   whichever page the pointer is over); with Alt held (or [`column`](Self::column) on: the Column Select tool) it
 ///   selects a column on the pressed page, its rectangle outlined while dragging. The press's click count is
-///   [`ToolPointer::clicks`]: 2 the word, 3 the line, 4 the page ([`click_unit`]); dragging after 2 or 3 extends by
-///   whole units onto other pages too, the page unit stays on its page. Shift-click extends the run from its anchor
-///   onto any page. The cursor is the I-beam over glyphs, the arrow elsewhere. A press off any glyph clears the
-///   selection.
+///   [`ToolPointer::clicks`]: 2 the word, 3 the line, 4 the paragraph, 5 or more the page ([`click_unit`]); dragging
+///   after 2, 3 or 4 extends by whole units onto other pages too, the page unit stays on its page. Shift-click extends
+///   the run from its anchor onto any page. The cursor is the I-beam over glyphs, the arrow elsewhere. A press off any
+///   glyph clears the selection.
 /// - Keys while the canvas has the keyboard: Shift with the arrows moves a run's head on its page by a glyph (Shift
 ///   and Alt by a word; left and right swap in a right-to-left interface), Escape clears. Select All and Copy are the
 ///   app's commands (they read [`TextSelection::text`]).
@@ -393,25 +400,28 @@ impl<'a> TextSelectTool<'a> {
         self.state.dragged = false;
     }
 
-    /// The run a 2-, 3- or 4-click drag selects from the unit pressed (around glyph `origin` on `page`) to glyph `hit`
-    /// on `head_page`: whole units both ways in `(page, glyph)` order; the four-click page unit stays on its page.
-    /// `None` for a single-click drag, or when the pressed glyph has no unit.
+    /// The run a multi-click drag selects from the unit pressed (around glyph `origin` on `page`) to glyph `hit` on
+    /// `head_page`: whole words, lines or paragraphs both ways in `(page, glyph)` order; the five-click page unit stays
+    /// on its page. Only word and line drags follow a page's visual rows ([`PageTextSource::rows_between`]). `None` for
+    /// a single-click drag, or when the pressed glyph has no unit.
     fn unit_run(&self, page: usize, origin: usize, head_page: usize, hit: usize, end_x: f64) -> Option<TextSpan> {
         let clicks = self.state.clicks;
         if clicks < 2 {
             return None;
         }
         let unit = click_unit(self.texts.page(page)?, clicks, origin).filter(|unit| !unit.is_empty())?;
-        if clicks >= 4 {
+        if clicks >= 5 {
             return Some(TextSpan::run(unit.start, page, unit.end - 1));
         }
+        // A paragraph covers several rows, so its drag is a run in reading order, never a pick of table rows.
+        let by_rows = clicks <= 3 && end_x.is_finite();
         let reached = self
             .texts
             .page(head_page)
             .and_then(|text| click_unit(text, clicks, hit))
             .filter(|unit| !unit.is_empty())
             .unwrap_or(hit..hit.saturating_add(1));
-        if head_page == page && end_x.is_finite() {
+        if head_page == page && by_rows {
             let text = self.texts.page(page)?;
             let outer = |range: &Range<usize>| {
                 let first = range.start;
@@ -438,7 +448,7 @@ impl<'a> TextSelectTool<'a> {
             TextSpan::run(unit.start, head_page, reached.end - 1)
         };
         Some(match span {
-            TextSpan::Run { anchor, head, head_page, .. } if head_page == page && end_x.is_finite() => {
+            TextSpan::Run { anchor, head, head_page, .. } if head_page == page && by_rows => {
                 TextSpan::Run { anchor, head, head_page, end_x: Some(end_x) }
             }
             _ => span,
