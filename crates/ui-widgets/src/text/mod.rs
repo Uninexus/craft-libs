@@ -121,8 +121,9 @@ fn text_part<V>() -> TextKey<V> {
 }
 
 /// The text field every collection's `rename_editor` shows over an item's label: it selects the name on focus, so
-/// typing replaces it.
+/// typing replaces it. The name is the app's data, so the field has no character limit: a single-line field's default
+/// would cut a long paste, or a long name once it is edited. An app that bounds a name refuses it with its reason.
 pub(crate) fn rename_field(ui: &mut egui::Ui, draft: Bind<'_, String>, label: egui::Rect, name: &str) -> EditResponse<String> {
     use crate::contract::Show as _;
-    TextField::new(name.to_owned(), draft).select_on_focus().show_at(ui, label)
+    TextField::new(name.to_owned(), draft).limit(None).select_on_focus().show_at(ui, label)
 }

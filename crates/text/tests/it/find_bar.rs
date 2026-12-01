@@ -132,3 +132,33 @@ fn the_find_field_has_no_clear_button_and_escape_clears_it() {
     bar.fixture.frame(Vec::new()).settle();
     assert_eq!(bar.query(), "", "Escape clears the query");
 }
+
+/// Both fields keep all of a long paste: a Replace with cut short would be written into the document.
+#[trial]
+fn the_query_and_replace_with_keep_a_long_paste_whole() {
+    let query = Rc::new(RefCell::new(String::new()));
+    let replacement = Rc::new(RefCell::new(String::new()));
+    let state = Rc::new(RefCell::new(FindBarState::default()));
+    let (shown_query, shown_replacement, shown_state) = (Rc::clone(&query), Rc::clone(&replacement), Rc::clone(&state));
+    let mut options = FindOptions::default();
+    let mut matches = FindMatches::new(0);
+    let mut open = false;
+    let mut fixture = Fixture::new(move |ui| {
+        FindBar::new(&mut shown_query.borrow_mut(), &mut options, &mut matches)
+            .state(&mut shown_state.borrow_mut())
+            .replace(&mut shown_replacement.borrow_mut(), &mut open)
+            .show(ui);
+    });
+    let long = format!("{} END", "word ".repeat(360));
+
+    state.borrow_mut().open();
+    fixture.frame(Vec::new()).settle();
+    fixture.frame(vec![Event::Paste(long.clone())]).settle();
+    assert_eq!(*query.borrow(), long, "the query");
+
+    // With a query, asking for the replace row puts the focus in its field.
+    state.borrow_mut().open_replace();
+    fixture.frame(Vec::new()).settle();
+    fixture.frame(vec![Event::Paste(long.clone())]).settle();
+    assert_eq!(*replacement.borrow(), long, "Replace with");
+}

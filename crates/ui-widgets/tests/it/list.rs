@@ -114,6 +114,42 @@ fn a_rename_draft_opens_the_field_with_it_and_without_one_the_field_holds_the_na
     assert_eq!(opened_with(empty_for_first, 1).as_deref(), Some(NAMES[1]), "a row without a draft opens with its name");
 }
 
+/// The name the rename field commits after `events`, opened on a row called `name`.
+fn renamed_to(name: &str, events: Vec<egui::Event>) -> Option<String> {
+    let seen: Events = Rc::default();
+    let held = seen.clone();
+    let shown = name.to_owned();
+    let mut fixture = Fixture::new(move |ui| {
+        let keys = [0_usize];
+        let source = keyed(&keys, |key: &usize| *key).with_text(|_| std::borrow::Cow::Owned(shown.clone()));
+        let list = List::new("Artboards").id(list_id()).rename(true);
+        let out = list.show_items(ui, &source, &mut |_, _| ListRow::new("Row"));
+        held.borrow_mut().extend(out.events);
+    });
+    fixture.room(Vec2::new(300.0, 200.0));
+    fixture.settle();
+    request_rename(fixture.ctx(), list_id(), &0_usize);
+    fixture.settle();
+    for event in events {
+        fixture.frame(vec![event]).settle();
+    }
+    fixture.key(egui::Key::Enter, egui::Modifiers::NONE).settle();
+    seen.borrow().iter().find_map(|event| match event {
+        CollectionEvent::Rename(EditEvent::Commit { after, .. }) => Some(after.name.clone()),
+        _ => None,
+    })
+}
+
+/// A name is the app's data: the rename field keeps all of a long paste, and an edit of a long name keeps all of it.
+#[trial]
+fn a_long_name_is_renamed_whole() {
+    let long = format!("{} END", "word ".repeat(360));
+    assert_eq!(renamed_to("Row", vec![egui::Event::Paste(long.clone())]), Some(long.clone()), "a long paste");
+    let end = egui::Event::Key { key: egui::Key::End, physical_key: None, pressed: true, repeat: false, modifiers: egui::Modifiers::NONE };
+    let edited = renamed_to(&long, vec![end, egui::Event::Text("!".to_owned())]);
+    assert_eq!(edited, Some(format!("{long}!")), "typing at the end of a long name");
+}
+
 /// The shapes drawn wholly inside a small square around `at`: an icon's, not a row fill's.
 fn drawn_at(shapes: &[egui::Shape], at: egui::Pos2) -> usize {
     let square = egui::Rect::from_center_size(at, Vec2::splat(24.0));

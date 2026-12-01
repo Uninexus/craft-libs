@@ -116,6 +116,9 @@ enum BarOption {
 /// - With [`replace`](Self::replace), a toggle before the options button shows a second row: the Replace with field
 ///   (Enter presses Replace), Replace (while a match is current) and Replace All (while the query has text). Either
 ///   reports a [`FindRequest`] in [`FindBarOutput::request`].
+/// - Neither field has a character limit: a cut Replace with would be written into the document. A matcher with a
+///   limit refuses a long query itself ([`FindPattern::compile`](crate::find::FindPattern::compile) past
+///   [`MAX_PATTERN`](crate::find::MAX_PATTERN) characters, worded by [`FindLabels::error`]).
 #[derive(craft_ui::contract::Pattern)]
 pub struct FindBar<'a> {
     query: &'a mut String,
@@ -179,6 +182,7 @@ impl<'a> FindBar<'a> {
             Row::new().show(ui, |ui, _| {
                 let edit = TextField::search(words.find_text.clone(), Bind::given(query.clone()))
                     .clear_button(false)
+                    .limit(None)
                     .placeholder(words.find_text.clone())
                     .select_all(to_query)
                     .show(ui);
@@ -240,7 +244,8 @@ impl<'a> FindBar<'a> {
             });
             if let (Some(with), Some(true)) = (with.as_deref_mut(), open.as_deref().copied()) {
                 Row::new().show(ui, |ui, _| {
-                    let edit = TextField::new(words.replace_with.clone(), Bind::given(with.clone())).submits().select_all(to_with).show(ui);
+                    let edit =
+                        TextField::new(words.replace_with.clone(), Bind::given(with.clone())).limit(None).submits().select_all(to_with).show(ui);
                     if to_with {
                         focus::request(ui.ctx(), FocusTarget::Id(edit.response.id));
                         if focus::is_focused(ui.ctx(), edit.response.id)
