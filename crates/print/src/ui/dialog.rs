@@ -458,7 +458,7 @@ impl Component for PrintPreview<'_> {
     }
 
     fn measure(&mut self, cx: &MeasureCx<'_, Self>) -> Vec2 {
-        let width = cx.tokens.size.plot.width;
+        let width = cx.room.unwrap_or(cx.tokens.size.plot.width).min(cx.tokens.size.plot.width).max(1.0);
         let paper = self.sheet.paper;
         let aspect = if paper.x > 0.0 && paper.y > 0.0 { paper.y / paper.x } else { 1.0 };
         // A message takes the lines it wraps to at this width, so a larger text size grows the part instead of
@@ -946,9 +946,11 @@ impl<'a> PrintDialog<'a> {
                     });
                 }
                 PrintLayout::Document => {
-                    Row::new().show(ui, |ui, _| {
-                        Stack::new().scroll(Scroll::vertical()).show(ui, |ui, _| setup(ui, values, form.requests()));
-                        Stack::new().show(ui, |ui, _| preview_step = sheet_column(ui));
+                    // Give each pane a bounded column. Long translated options scroll within the settings pane.
+                    ui.columns_const(|[left, right]| {
+                        let (settings_pane, preview_pane) = if env.direction.is_rtl() { (right, left) } else { (left, right) };
+                        Stack::new().fill_width().scroll(Scroll::both()).show(settings_pane, |ui, _| setup(ui, values, form.requests()));
+                        Stack::new().fill_width().show(preview_pane, |ui, _| preview_step = sheet_column(ui));
                     });
                 }
             }

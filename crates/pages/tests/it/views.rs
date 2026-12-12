@@ -126,6 +126,63 @@ fn the_horizontal_bar_shows_only_when_the_pages_are_wider_than_the_view() {
 }
 
 #[trial]
+fn raster_page_placement_aligns_its_origin_and_hit_geometry_to_device_pixels() {
+    let measure = |align: bool, ppp: f32| {
+        let pages = DemoPages::new(1);
+        let mut state = state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = 0.873;
+        });
+        let rects = Rc::new(RefCell::new((egui::Rect::NOTHING, egui::Rect::NOTHING)));
+        let result = Rc::clone(&rects);
+        let mut fixture = Fixture::new(move |ui| {
+            ui.ctx().set_pixels_per_point(ppp);
+            let view = PageView::new("Pages", &pages, &mut state, PAPER);
+            let view = if align { view.pixel_aligned_pages() } else { view };
+            let out = view.show(ui, |_, body| result.borrow_mut().0 = body.pages[0].rect);
+            result.borrow_mut().1 = out.pages[0].rect;
+        });
+        fixture.room(vec2(907.0, 631.0)).idle(4);
+        *rects.borrow()
+    };
+    for ppp in [1.0, 1.25, 2.0] {
+        let (tool, draw) = measure(true, ppp);
+        let (_, original) = measure(false, ppp);
+        assert_eq!(tool, draw);
+        for edge in [draw.left(), draw.top()] {
+            assert!((edge * ppp - (edge * ppp).round()).abs() < 0.0001);
+        }
+        assert!((draw.size() - original.size()).length() < 0.001);
+    }
+}
+
+#[trial]
+fn gapless_raster_pages_meet_on_device_pixels() {
+    for ppp in [1.0, 1.25, 1.5, 2.0] {
+        let pages = DemoPages::new(3);
+        let mut state = state_with(|s| {
+            s.fit = Fit::None;
+            s.zoom = 0.43;
+            s.page_gaps = false;
+            s.continuous = true;
+        });
+        let rects = Rc::new(RefCell::new(Vec::new()));
+        let result = Rc::clone(&rects);
+        let mut fixture = Fixture::new(move |ui| {
+            ui.ctx().set_pixels_per_point(ppp);
+            let out = PageView::new("Pages", &pages, &mut state, PAPER).pixel_aligned_pages().show(ui, |_, _| {});
+            *result.borrow_mut() = out.pages.iter().map(|p| p.rect).collect();
+        });
+        fixture.room(vec2(907.0, 831.0)).idle(4);
+        let rects = rects.borrow();
+        assert!(rects.len() >= 2);
+        for pair in rects.windows(2) {
+            assert_eq!(pair[0].bottom(), pair[1].top());
+        }
+    }
+}
+
+#[trial]
 fn floating_page_scrollbars_use_narrower_tracks_and_keep_the_same_page_layout() {
     let measure = |floating: bool| {
         let pages = DemoPages::new(4);
@@ -469,7 +526,8 @@ fn rig_config(
         let mut now = kept.borrow().clone();
         let offset = now.offset;
         let keep = held.borrow().clone();
-        let page_view = PageView::new("Pages", &source, &mut now, PAPER).options(LayoutOptions::ACROBAT).navigation(navigation).keep(&keep);
+        let page_view =
+            PageView::new("Pages", &source, &mut now, PAPER).options(LayoutOptions::ACROBAT).navigation(navigation).keep(&keep).turn_per_line_event(true);
         let shown = if host_passthrough {
             let rect = egui::Rect::from_min_size(ui.max_rect().min + vec2(276.0, 68.0), vec2(998.0, 832.0));
             page_view.show_at_with(
@@ -1375,6 +1433,28 @@ fn prefetch_asks_for_the_rows_ahead_of_the_motion_and_none_behind() {
 }
 
 #[trial]
+fn whole_line_messages_in_one_frame_turn_each_fitted_spread() {
+    let Rig { mut fixture, state, .. } = paged(8, |s| {
+        s.display = PageDisplay::TwoUp;
+        s.cover = true;
+    });
+    let packet = |lines| egui::Event::MouseWheel {
+        unit: egui::MouseWheelUnit::Line,
+        delta: vec2(0.0, lines),
+        modifiers: Modifiers::NONE,
+        phase: egui::TouchPhase::Move,
+        source: egui::MouseWheelSource::Unknown,
+    };
+    fixture.frame(vec![egui::Event::PointerMoved(pos2(450.0, 300.0))]);
+    fixture.frame(vec![packet(-1.0), packet(-1.0), packet(-1.0)]);
+    assert_eq!(state.borrow().current, 5, "three messages turn from the cover through three spreads");
+    fixture.frame(vec![packet(3.0)]);
+    assert_eq!(state.borrow().current, 3, "one accelerated message turns back one spread");
+    fixture.frame(vec![packet(1.0), packet(1.0), packet(1.0)]);
+    assert_eq!(state.borrow().current, 0, "backward steps stop at the cover");
+}
+
+#[trial]
 fn every_notch_turns_one_page_and_a_swipe_with_its_momentum_turns_once() {
     use egui::MouseWheelSource::{Momentum, Trackpad, Unknown};
     use egui::TouchPhase::{End, Move, Start};
@@ -1628,6 +1708,47 @@ impl PageSource for Regions {
     fn page_size(&self, page: usize) -> kurbo::Size {
         self.pictures.page_size(page)
     }
+}
+
+/// In a discrete layout only one spread is painted, but the vertical thumb can reach every spread.
+#[trial]
+fn discrete_scrollbar_turns_pages_and_spreads_in_both_directions() {
+    for (display, cover, last) in [(PageDisplay::Single, false, 6), (PageDisplay::TwoUp, true, 5)] {
+        let Rig { mut fixture, state, .. } = rig(
+            7,
+            state_with(|s| {
+                s.display = display;
+                s.cover = cover;
+                s.continuous = false;
+                s.fit = Fit::Page;
+            }),
+        );
+        let bar = fixture.by_role(Role::SCROLL_BAR).into_iter().find(|b| b.rect.height() > b.rect.width()).expect("discrete document bar").rect;
+        let top = pos2(bar.center().x, bar.top() + 4.0);
+        let bottom = pos2(bar.center().x, bar.bottom() - 4.0);
+        fixture.drag_at(top, bottom - top).settle();
+        assert_eq!(state.borrow().current, last, "end of {display:?} document");
+        fixture.drag_at(bottom, top - bottom).settle();
+        assert_eq!(state.borrow().current, 0, "return to first page or cover");
+    }
+}
+
+#[trial]
+fn discrete_scrollbar_pans_tall_pages_before_turning() {
+    let Rig { mut fixture, state, .. } = rig(
+        4,
+        state_with(|s| {
+            s.continuous = false;
+            s.fit = Fit::None;
+            s.zoom = 3.0;
+        }),
+    );
+    let bar = fixture.by_role(Role::SCROLL_BAR).into_iter().find(|b| b.rect.height() > b.rect.width()).unwrap().rect;
+    let start = pos2(bar.center().x, bar.top() + 4.0);
+    let before = state.borrow().offset.1;
+    fixture.drag_at(start, vec2(0.0, bar.height() / 18.0)).settle();
+    assert_eq!(state.borrow().current, 0);
+    assert!(state.borrow().offset.1 > before, "the first part of the track pans the first tall page");
 }
 
 #[trial]
