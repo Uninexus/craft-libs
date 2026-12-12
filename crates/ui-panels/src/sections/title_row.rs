@@ -1,6 +1,8 @@
 //! `TitleRow` (16.4): the leaf that fills a container's header region. Its lead and actions are parts that wear
 //! the faces of other components, so they have those components' look, content paint and AccessKit role.
 
+use std::borrow::Cow;
+
 use super::words::SectionWords;
 use crate::buttons::IconButton;
 use crate::choice::Checkbox;
@@ -292,6 +294,12 @@ impl<'a> TitleRow<'a> {
         if matches!(self.lead, Lead::Disclosure(_)) { icon } else { row }
     }
 
+    /// The title as it is painted: an overline is in capitals, which run wider than the label as written. Measuring,
+    /// placing and painting all read this, so the row is as wide as what it draws.
+    fn shown<'t>(&self, label: &'t str) -> Cow<'t, str> {
+        if self.strength == HeaderStrength::Overline { Cow::Owned(label.to_uppercase()) } else { Cow::Borrowed(label) }
+    }
+
     /// Divides the room left between the lead and the actions: the icon, the title, the note after it and the subtitle
     /// at the end. The subtitle shows when every text fits whole; the note uses the room after the title.
     fn place(&self, mut band: Flow, cx: &PartsCx<'_, Self>) -> Placed {
@@ -316,7 +324,7 @@ impl<'a> TitleRow<'a> {
             band = rest;
         }
         let width = |run: &TextRun<'_>| cx.layout_at(run, f32::INFINITY).galley.size().x;
-        let title = width(&TextRun::new(cx.resolved.label).role(cx.style.text.role));
+        let title = width(&TextRun::new(&*self.shown(cx.resolved.label)).role(cx.style.text.role));
         let note = self.note.as_ref().map_or(0.0, |note| width(&note_run(note.as_str())) + cx.gap());
         let mut subtitle = None;
         if let Some(text) = &self.subtitle {
@@ -368,7 +376,7 @@ impl Component for TitleRow<'_> {
 
     fn measure(&mut self, cx: &MeasureCx<'_, Self>) -> Vec2 {
         let role = cx.style.text.role;
-        let title = cx.layout(&TextRun::new(cx.resolved.label).role(role)).galley.size();
+        let title = cx.layout(&TextRun::new(&*self.shown(cx.resolved.label)).role(role)).galley.size();
         let width = |run: &TextRun<'_>| cx.layout(run).galley.size().x + cx.gap();
         let note = self.note.as_ref().map_or(0.0, |note| width(&note_run(note.as_str())));
         let subtitle = self.subtitle.as_ref().map_or(0.0, |subtitle| width(&subtitle_run(subtitle.as_str(), cx.style.subtitle.role)));
@@ -422,7 +430,8 @@ impl Component for TitleRow<'_> {
         cx.roving(Roving::new(NavShape::Flat));
         let band = flow.rect();
         let placed = self.place(flow, cx);
-        let title = TextRun::new(cx.resolved.label).role(cx.style.text.role).elide();
+        let shown = self.shown(cx.resolved.label);
+        let title = TextRun::new(&*shown).role(cx.style.text.role).elide();
         let elided = cx.layout_at(&title, placed.title.width()).elided;
         let tooltip = cx.resolved.label.to_owned();
         let part = if matches!(self.lead, Lead::Disclosure(_)) {
@@ -503,9 +512,8 @@ impl Component for TitleRow<'_> {
             }
             ui.draw().icon(rect, icon);
         }
-        let overline = self.strength == HeaderStrength::Overline;
-        let capitals = overline.then(|| cx.resolved.label.to_uppercase());
-        let mut title = TextRun::new(capitals.as_deref().unwrap_or(cx.resolved.label)).role(role).elide();
+        let shown = self.shown(cx.resolved.label);
+        let mut title = TextRun::new(&*shown).role(role).elide();
         if matches!(self.strength, HeaderStrength::Caption | HeaderStrength::Overline) {
             title = title.color(cx.resolve(&cx.style.text.color));
         }

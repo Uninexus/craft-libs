@@ -1,8 +1,8 @@
 //! A caption-strength section is a quiet label over a group of controls: its title reads as written, with no rule
 //! above it, while a section-strength one sits under a rule.
 
-use craft_ui::contract::ShowContainer as _;
-use craft_ui::sections::{HeaderStrength, Section};
+use craft_ui::contract::{Show as _, ShowContainer as _};
+use craft_ui::sections::{HeaderStrength, Section, TitleRow};
 use craft_ui::testing::{Fixture, trial};
 use egui::{Shape, Vec2};
 
@@ -41,4 +41,20 @@ fn an_overline_section_shows_its_title_in_capitals_with_no_rule() {
     assert!(overline.texts().iter().any(|run| run.text == "PAGES TO PRINT"), "the overline is in capitals");
     let (_, section_lines) = rules("Pages to print", HeaderStrength::Section);
     assert!(section_lines > lines, "no rule above an overline");
+}
+
+/// Capitals run wider than the label as written: a row sized to its title is sized to what it paints, not cut short.
+#[trial]
+fn an_overline_title_is_not_cut_in_a_row_sized_to_it() {
+    let mut fixture = Fixture::new(|ui| {
+        ui.horizontal(|ui| {
+            TitleRow::new("Page sizing and handling").strength(HeaderStrength::Overline).fill(false).show(ui);
+        });
+    });
+    fixture.settle();
+    assert!(
+        fixture.texts().iter().any(|run| run.text == "PAGE SIZING AND HANDLING" && !run.elided),
+        "{:?}",
+        fixture.texts().iter().map(|run| run.text.clone()).collect::<Vec<_>>()
+    );
 }
