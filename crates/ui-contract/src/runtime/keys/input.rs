@@ -55,6 +55,9 @@ struct Strip<'a> {
     /// An Alt release in this input ended an Alt+numpad code (`raw_input::take_alt_code_ended`): the code's digits
     /// never reach this stage, so without this the release would read as a lone Alt.
     alt_code_ended: bool,
+    /// The pass's input takes the focus from the window, or gives it back.
+    focus_lost: bool,
+    focus_gained: bool,
     /// Whether the window's keymap binds a chord to a command that is enabled now (`commands::runs_now`).
     bound: &'a dyn Fn(&Chord) -> bool,
 }
@@ -220,9 +223,11 @@ impl Strip<'_> {
     /// lone Alt: the code's digits were the keys between.
     fn alt_change(&self, batch: &mut Batch, alt: &mut AltTrack, held: bool) {
         if held && !alt.down {
-            alt.other_key = alt.right;
+            // Alt held back into the window (Alt+Tab away and back) began elsewhere.
+            alt.other_key = alt.right || alt.away || self.focus_gained;
         }
-        if !held && alt.down && !alt.other_key && !self.alt_code_ended && self.os != Os::Mac {
+        // Alt+Tab switched windows and its Tab never came: a release beside a focus loss is no lone Alt.
+        if !held && alt.down && !alt.other_key && !self.alt_code_ended && !self.focus_lost && self.os != Os::Mac {
             if self.holds_drafts {
                 batch.refused = true;
             } else if self.menu_bar {
@@ -471,7 +476,16 @@ pub(crate) fn input_hook(ctx: &Context, input: &RawInput, events: &mut Vec<Arriv
         if press {
             overlay::note_dropped_press(ctx, viewport);
         }
-        with(ctx, viewport, |stage| stage.keyed = false);
+        // The modal drops Alt's release and the focus loss with everything else, so the Alt hold ends here: the
+        // first modifier change after the modal is no lone Alt.
+        let focus = events.iter().rev().find_map(|arrived| window_focus(&arrived.event));
+        with(ctx, viewport, |stage| {
+            stage.keyed = false;
+            stage.alt.down = false;
+            if let Some(focused) = focus {
+                stage.alt.away = !focused;
+            }
+        });
         return (removed || trimmed, Vec::new());
     }
     let os = crate::runtime::windows::os_of(ctx);
@@ -514,6 +528,8 @@ pub(crate) fn input_hook(ctx: &Context, input: &RawInput, events: &mut Vec<Arriv
             label_selection: record.label_selection,
             in_menu: record.menu.is_some(),
             alt_code_ended,
+            focus_lost: events.iter().any(|arrived| window_focus(&arrived.event) == Some(false)),
+            focus_gained: events.iter().any(|arrived| window_focus(&arrived.event) == Some(true)),
             bound: &bound,
         };
         let mut batch = Batch::default();
@@ -553,6 +569,11 @@ pub(crate) fn input_hook(ctx: &Context, input: &RawInput, events: &mut Vec<Arriv
                 KeyEvent::Press { .. } | KeyEvent::Text(_) => Some(true),
                 _ => visible,
             };
+            if let Some(focused) = window_focus(&arrived.event) {
+                stage.alt.away = !focused;
+                // A hold ends when the focus leaves: its release goes to another window, or comes here as no lone Alt.
+                stage.alt.down &= focused;
+            }
             strip.event(&mut batch, &mut stage.alt, &mut stage.consumed, read, arrived.at)
         });
         for (physical, mods, text) in std::mem::take(&mut batch.learned) {
@@ -573,6 +594,14 @@ pub(crate) fn input_hook(ctx: &Context, input: &RawInput, events: &mut Vec<Arriv
         stage.batch = batch;
     });
     (trimmed || events.len() != before, later)
+}
+
+/// Whether `event` gives the window the focus (`true`) or takes it away (`false`).
+fn window_focus(event: &egui::Event) -> Option<bool> {
+    match event {
+        egui::Event::WindowFocused(focused) => Some(*focused),
+        _ => None,
+    }
 }
 
 /// The chords the key stage takes as claimed (`PressUse::Claimed`): the focused component's (`focused_claims`) and

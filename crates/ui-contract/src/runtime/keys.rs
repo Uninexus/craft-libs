@@ -228,6 +228,8 @@ struct Node {
 struct AltTrack {
     down: bool,
     other_key: bool,
+    /// The window does not have the focus: an Alt reported held now was pressed for another window.
+    away: bool,
     /// The right Alt key is down: text typed with it (AltGr) teaches the layout nothing.
     right: bool,
 }
