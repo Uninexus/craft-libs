@@ -102,7 +102,7 @@ fn a_tabbed_form_can_scroll_its_last_field_above_the_footer() {
             .values(Bind::bound(&mut fields))
             .show(ui);
     });
-    fixture.window(Vec2::new(800.0, 500.0)).idle(6);
+    fixture.room(Vec2::new(800.0, 500.0)).idle(6);
     let first = fixture.by_label("Option 0").expect("first option").rect;
     fixture.frame(vec![craft_ui::testing::pointer::moved(first.center())]);
     for _ in 0..12 {
