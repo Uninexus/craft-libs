@@ -378,6 +378,16 @@ impl ColumnGroup {
 /// The row reports `content`.
 #[doc(hidden)]
 pub fn ambient_width(ctx: &Context, column: &ColumnKey, content: f32) -> Option<f32> {
+    read_ambient(ctx, column, content, false)
+}
+
+/// `ambient_width` for a row that shows at its own measured width, whatever container holds it: it reads the column into
+/// that measure, so a read of a column narrower than the group's final one runs the rows again.
+pub(crate) fn ambient_width_sized(ctx: &Context, column: &ColumnKey, content: f32) -> Option<f32> {
+    read_ambient(ctx, column, content, true)
+}
+
+fn read_ambient(ctx: &Context, column: &ColumnKey, content: f32, content_sized: bool) -> Option<f32> {
     let (group, _) = pass_state::with::<Open, _>(ctx, |open| open.innermost(std::slice::from_ref(column)))?;
     let width = shared_width(ctx, group, column, content);
     // A row that shows at its measured width reads the column into that measure: the group notes how narrow, so its
@@ -385,7 +395,7 @@ pub fn ambient_width(ctx: &Context, column: &ColumnKey, content: f32) -> Option<
     // reader of a column other than a label one: its own width holds the column (a field's value and unit).
     if crate::runtime::measure::active(ctx) {
         pass_state::with::<Open, _>(ctx, |open| {
-            let mut sized = !labels(column);
+            let mut sized = content_sized || !labels(column);
             for frame in open.0.iter_mut().rev() {
                 match frame {
                     Frame::Through { sized: through, .. } | Frame::Cell { sized: through, .. } => sized |= *through,

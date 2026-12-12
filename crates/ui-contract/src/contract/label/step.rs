@@ -32,6 +32,8 @@ pub(crate) struct LabelIn<'a> {
     /// The row sits in a column that takes its width from its content: a beside label never stacks for want of room,
     /// since the column is as wide as the label, the gap and the control need.
     pub content_row: bool,
+    /// The row's own width is its content's, so what it reads of the label column goes into its measure.
+    pub content_sized: bool,
     /// The row is a cell of an `egui::Grid` (`LeafLabel::egui_cell`): the row is as wide as its label and control need,
     /// so the label neither wraps nor stacks for want of room, and the row is that wide from its left edge in any
     /// direction.
@@ -159,6 +161,7 @@ fn leaf_input<'a>(env: &Env, at: &LeafLabel<'a>, row: Rect, facts: LeafFacts, tr
         row,
         room: row.width(),
         content_row: env.content.0,
+        content_sized: env.content.0,
         egui_cell: at.egui_cell,
         text: at.text,
         side: at.side,

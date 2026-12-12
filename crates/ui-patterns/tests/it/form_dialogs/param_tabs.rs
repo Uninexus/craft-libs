@@ -1,9 +1,9 @@
 //! A tabbed `ParamDialog` hosted in a `DialogHost`: every tab's values open, validate and answer together, the hosted
 //! dialog opens on its tab and the host moves it, and a read-only tab shows its values without a control.
 
-use craft_ui::contract::Bind;
+use craft_ui::contract::{Bind, Role};
 use craft_ui::dialog::{DialogHost, DialogResult, dialog_id};
-use craft_ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamTab};
+use craft_ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog, Param, ParamDialog, ParamKind, ParamTab, SharedRows};
 use craft_ui::runtime::env::Label;
 use craft_ui::testing::{Fixture, trial};
 use egui::Vec2;
@@ -112,4 +112,47 @@ fn a_tabbed_form_can_scroll_its_last_field_above_the_footer() {
     let last = fixture.by_label("Option 23").expect("last option").rect;
     let ok = fixture.by_label("OK").expect("footer button").rect;
     assert!(last.top() >= 0.0 && last.bottom() <= ok.top(), "last option {last:?} must be in view above the footer {ok:?}");
+}
+
+/// A number box that shares its line with a check box, in a tab the dialog scrolls, is painted whole.
+#[trial]
+fn a_paired_number_box_in_a_scrolling_tab_is_painted_whole() {
+    let mut fields = DialogFields::new();
+    let mut fixture = Fixture::new(move |ui| {
+        let rows = vec![
+            Param::section("Color Images"),
+            Param::new("on", "Bicubic downsampling to", ParamKind::bool(true)).beside_next(),
+            Param::new("ppi", "Resolution (ppi)", ParamKind::int(Some(1), Some(2400), 150)).enabled_when("on", true),
+            Param::new("above", "For images above (ppi)", ParamKind::int(Some(1), Some(2400), 225)),
+        ];
+        let shared = vec![
+            Param::new("preset", "Settings", ParamKind::choice(vec![("standard".to_string(), "Standard".into())], Some("standard".to_string())))
+                .beside_next(),
+            Param::new(
+                "compat",
+                "Compatibility",
+                ParamKind::choice(vec![("retain".to_string(), "Retain existing".into())], Some("retain".to_string())),
+            ),
+        ];
+        ParamDialog::new("options", "Options", shared)
+            .shaped(|dialog| dialog.roomy(true).resizable(true).overlay(|overlay| overlay.size(Vec2::new(880.0, 710.0))))
+            .shared_rows(SharedRows::Above)
+            .tabs(vec![ParamTab::new("Images", rows), ParamTab::new("Details", Vec::new())])
+            .collection_body(false)
+            .values(Bind::bound(&mut fields))
+            .show(ui);
+    });
+    fixture.room(Vec2::new(1366.0, 1000.0)).idle(6);
+    let boxed = fixture.by_role(Role::SPIN_BUTTON).first().expect("the number box").rect;
+    let cuts: Vec<f32> = fixture
+        .frame_clipped_shapes()
+        .into_iter()
+        .filter(|(_, shape)| {
+            let painted = shape.visual_bounding_rect();
+            (painted.min - boxed.min).length() < 1.0 && (painted.max - boxed.max).length() < 1.0
+        })
+        .map(|(clip, _)| clip.right())
+        .collect();
+    assert!(!cuts.is_empty(), "the box {boxed:?} is painted");
+    assert!(cuts.iter().all(|right| right + 1.0 >= boxed.right()), "the box {boxed:?} is cut at {cuts:?}");
 }

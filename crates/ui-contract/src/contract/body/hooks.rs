@@ -1293,6 +1293,7 @@ impl BodyHooks<'_> {
                     plan.regions.body.width()
                 },
                 content_row: false,
+                content_sized: self.sizing(props).content_width(),
                 egui_cell: self.egui_cell,
                 text: resolved.label_value,
                 side,

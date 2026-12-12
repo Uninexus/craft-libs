@@ -113,7 +113,8 @@ pub(super) fn decide(ctx: &egui::Context, env: &Env, input: &LabelIn<'_>, kids: 
             // An inline form shares no label column unless it asks for one ([`CaptionColumn`]): each caption is as wide
             // as its own text.
             let shared = env.values.get::<LabelScheme>() != LabelScheme::Inline || env.values.get::<CaptionColumn>().shared();
-            let width = crate::layout::ambient_width(ctx, &if glyph { crate::layout::GLYPHS } else { crate::layout::LABELS }, own)
+            let read = if input.content_sized { crate::layout::ambient_width_sized } else { crate::layout::ambient_width };
+            let width = read(ctx, &if glyph { crate::layout::GLYPHS } else { crate::layout::LABELS }, own)
                 .filter(|width| shared && *width > 0.0)
                 .unwrap_or(own);
             (width, width + gap + input.control_min)
