@@ -48,6 +48,8 @@
         "accent.solid": "#1b63e0",
         "accent.text": "#1755c4",
         "line.border": "#dadade",
+        "line.control_edge": "#85858c",
+        "line.frame": "#b2b2b2",
         "line.divider": "#e8e8eb",
         "state.hover": "#f0f0f3",
         "state.pressed": "#e4e4e9",

@@ -228,3 +228,18 @@ fn the_grip_ink_lies_a_little_apart_from_the_panel_and_a_theme_can_pin_it() {
     let r = resolve(&pinned, standard(Mode::Dark), None);
     assert_eq!(r.tokens.color.line.grip, hex("#5a6b7c"), "a theme's pinned line.grip is used");
 }
+
+/// A text field's edge is all that marks it out, so PdfCraft holds it to the non-text minimum (WCAG 1.4.11)
+/// against the surfaces its fields sit on.
+#[test]
+fn pdfcraft_field_edges_meet_the_non_text_minimum() {
+    let theme = crate::builtins().iter().find(|t| t.id.as_str() == "craft.graphite").unwrap();
+    let app = theme.apps.keys().find(|a| a.as_str() == "pdfcraft").unwrap();
+    for a in appearances() {
+        let c = resolve(theme, a, Some(app)).tokens.color;
+        for ground in [c.surface.panel, c.surface.raised, c.surface.sunken] {
+            let edge = contrast_ratio(c.line.control_edge, ground);
+            assert!(edge >= 3.0, "{a:?}: field edge contrast {edge}");
+        }
+    }
+}
