@@ -104,6 +104,7 @@ struct NoteBody<'a, 'm> {
     drafts: &'a mut NoteDrafts,
     allowed: bool,
     now: i64,
+    text_role: TypeRole,
     /// The body's tint: the note's colour thinned with white to a third, as production's.
     tint_color: Color32,
     /// The flat Reply's edge ([`NoteReplyLook::Flat`]): the note's colour thinned with white to seven tenths, as
@@ -125,7 +126,7 @@ impl NoteBody<'_, '_> {
                 if self.allowed && note.editable {
                     self.note_text(ui, note, words);
                 } else {
-                    Text::new(note.text.to_owned()).show(ui);
+                    Text::new(note.text.to_owned()).role(self.text_role).show(ui);
                 }
                 if self.allowed {
                     self.reply_box(ui, words, note.id);
@@ -150,7 +151,7 @@ impl NoteBody<'_, '_> {
         let name = words.pin.fill(&[("author", message.author)]);
         Stack::new().surface(SurfaceKind::Frame).pad(Pad::Control).fill_width().label(name).show(ui, |ui, _| {
             byline(ui, message, view, self.now);
-            Text::new(message.text.to_owned()).show(ui);
+            Text::new(message.text.to_owned()).role(self.text_role).show(ui);
             if self.allowed {
                 self.reply_box(ui, words, message.id);
             }
@@ -170,7 +171,7 @@ impl NoteBody<'_, '_> {
     fn note_text(&mut self, ui: &mut Ui, note: &NotePopupMessage<'_>, words: &ThreadWords) {
         let id = self.id;
         let mut text = self.drafts.texts.get(&id).cloned().unwrap_or_else(|| note.text.to_owned());
-        let field = TextField::new(words.add_comment.clone(), Bind::bound(&mut text)).lines(NOTE_ROWS).show(ui);
+        let field = TextField::new(words.add_comment.clone(), Bind::bound(&mut text)).text_role(self.text_role).lines(NOTE_ROWS).show(ui);
         if let Some(committed) = field.events.committed().filter(|_| !field.escaped) {
             self.body = edited(note.text, committed).or(self.body.take());
             self.drafts.texts.remove(&id);
@@ -207,7 +208,8 @@ impl NoteBody<'_, '_> {
             });
             return;
         };
-        let field = TextField::new(words.reply.clone(), Bind::bound(&mut typed)).lines(NOTE_ROWS).placeholder(words.reply.clone()).submits().show(ui);
+        let field = TextField::new(words.reply.clone(), Bind::bound(&mut typed)).text_role(self.text_role);
+        let field = field.lines(NOTE_ROWS).placeholder(words.reply.clone()).submits().show(ui);
         let text = typed.trim().to_owned();
         // The multi-line field submits on Cmd/Ctrl+Enter; plain Enter adds a line.
         let mut post = field.submitted && field.submit_mods.cmd;
@@ -311,12 +313,14 @@ pub struct NotePopup<'a> {
     selected: bool,
     now: i64,
     allowed: bool,
+    text_role: TypeRole,
 }
 
 impl<'a> NotePopup<'a> {
     /// The pop-up `id` named `label` at `rect` over `messages`, keeping its reply drafts in `drafts`.
     pub fn new(id: u64, label: impl Into<Label>, rect: egui::Rect, messages: &'a [NotePopupMessage<'a>], drafts: &'a mut NoteDrafts) -> Self {
-        NotePopup { id, label: label.into(), rect, messages, drafts, color: None, anchor: None, selected: false, now: 0, allowed: true }
+        let text_role = TypeRole::Body;
+        NotePopup { id, label: label.into(), rect, messages, drafts, color: None, anchor: None, selected: false, now: 0, allowed: true, text_role }
     }
 
     /// The note's colour, straight RGB; `None` takes the default note colour.
@@ -330,6 +334,12 @@ impl<'a> NotePopup<'a> {
     /// note is selected, and only when the two do not overlap.
     pub fn anchor(mut self, mark: egui::Rect, mark_hovered: bool) -> Self {
         self.anchor = Some((mark, mark_hovered));
+        self
+    }
+
+    /// The type role of the note's text, its replies' text and what is typed into either; body by default.
+    pub fn text_role(mut self, role: TypeRole) -> Self {
+        self.text_role = role;
         self
     }
 
@@ -353,7 +363,7 @@ impl<'a> NotePopup<'a> {
 
     /// Shows the pop-up.
     pub fn show(self, ui: &mut Ui) -> NotePopupOutput {
-        let NotePopup { id, label, rect, messages, drafts, color, anchor, selected, now, allowed } = self;
+        let NotePopup { id, label, rect, messages, drafts, color, anchor, selected, now, allowed, text_role } = self;
         let env = Env::of(ui);
         let words = env.words::<ThreadWords>();
         let view = env.view();
@@ -379,6 +389,7 @@ impl<'a> NotePopup<'a> {
             drafts,
             allowed,
             now,
+            text_role,
             tint_color: Color32::from_rgb(pale(r), pale(g), pale(b)),
             edge_color: Color32::from_rgb(edge_tone(r), edge_tone(g), edge_tone(b)),
             body: None,

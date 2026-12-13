@@ -7,6 +7,7 @@ use craft_review::ui::{CommentComposer, ComposerClose, ComposerDraft, NOTE_POPUP
 use craft_ui::buttons::Button;
 use craft_ui::contract::Show as _;
 use craft_ui::contract::overlay::PlacementKind;
+use craft_ui::style::TypeRole;
 use craft_ui::testing::{Fixture, trial};
 use egui::{Event, Rect, pos2, vec2};
 
@@ -186,6 +187,26 @@ fn a_pop_up_nests_each_answer_in_the_panel_of_the_reply_it_answers() {
     assert!(second.contains_rect(answer), "the answer sits inside its reply's panel: {second:?} holds {answer:?}");
     assert!(answer.left() > second.left() && answer.right() < second.right(), "inset on both sides: {second:?} {answer:?}");
     assert!((third.left() - second.left()).abs() < SLACK && (third.right() - second.right()).abs() < SLACK, "replies to the note line up");
+}
+
+/// A larger text role sets the note's text field and a reply's text taller, so they read larger.
+#[trial]
+fn a_larger_text_role_sets_the_notes_and_replies_text_larger() {
+    fn heights(role: TypeRole) -> (f32, f32) {
+        let message =
+            |id, author, text, depth| NotePopupMessage { id, title: "Sticky Note", author, text, modified: None, depth, editable: depth == 0 };
+        let thread = [message(1, "Ana", "Check the margin.", 0), message(2, "Bo", "Done.", 1)];
+        let mut drafts = NoteDrafts::default();
+        let mut fixture = Fixture::new(move |ui| {
+            let rect = Rect::from_min_size(pos2(100.0, 100.0), vec2(320.0, 600.0));
+            let _ = NotePopup::new(1, "Note", rect, &thread, &mut drafts).text_role(role).show(ui);
+        });
+        fixture.room(vec2(1000.0, 800.0)).settle();
+        let height = |label: &str| fixture.by_label(label).unwrap_or_else(|| panic!("{label:?}")).rect.height();
+        (height("Add a comment"), height("Comment by Bo"))
+    }
+    let (small, large) = (heights(TypeRole::Caption), heights(TypeRole::BodyLarge));
+    assert!(large.0 > small.0 && large.1 > small.1, "the field and the reply's panel grow: {small:?} then {large:?}");
 }
 
 /// The host of one composer: it shows the composer until it posts or cancels.

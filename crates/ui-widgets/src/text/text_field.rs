@@ -11,6 +11,7 @@ use crate::contract::{
 };
 use crate::primitives::{Completer, IconSpec, SubmitKey, TabKey, TextOptions, TextRun, Wrap};
 use crate::runtime::env::{Label, Message};
+use crate::style::TypeRole;
 use craft_behavior::{Codec, EditEvent, IconId, Mixed, PartKey, PlainText, Proposal, Sense};
 use egui::{Id, Rect, Vec2};
 use smallvec::SmallVec;
@@ -127,6 +128,13 @@ impl<'a, C: Codec + Clone + 'static> TextField<'a, C> {
             width_chars: None,
         }
         .label(label)
+    }
+
+    /// The type role the text is set in; body by default. A monospace field keeps the mono role.
+    #[must_use]
+    pub fn text_role(mut self, role: TypeRole) -> Self {
+        self.options.role = role;
+        self
     }
 
     /// Shown while the text is empty.
