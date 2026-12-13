@@ -90,6 +90,12 @@ pub struct AppearancePage<'a> {
     /// The themes marked with a filled star.
     #[prop]
     favorites: &'a [ThemeId],
+    /// Themes left out of the Light Theme row.
+    #[prop]
+    hidden_light: &'a [ThemeId],
+    /// Themes left out of the Dark Theme row.
+    #[prop]
+    hidden_dark: &'a [ThemeId],
     /// Offers favourites (default on): the chips' stars and their Add to Favorites / Remove from Favorites menu. An app
     /// that keeps no favourites turns it off; the page then reports no `favorite_toggled`.
     #[prop]
@@ -111,12 +117,23 @@ pub struct AppearancePage<'a> {
 impl<'a> AppearancePage<'a> {
     /// The page over the suite `suite` (from [`SuiteClient::view`]), editing `draft`.
     pub fn new(suite: &'a SuiteView, draft: Bind<'a, SelectionChange>) -> Self {
-        AppearancePage { suite, draft, favorites: &[], can_favorite: true, size: true, text_size: true, contrast: true, system_dark: false }
+        AppearancePage {
+            suite,
+            draft,
+            favorites: &[],
+            hidden_light: &[],
+            hidden_dark: &[],
+            can_favorite: true,
+            size: true,
+            text_size: true,
+            contrast: true,
+            system_dark: false,
+        }
     }
 
     /// Shows the page.
     pub fn show(self, ui: &mut Ui) -> AppearancePageOutput {
-        let AppearancePage { suite, draft, favorites, can_favorite, size, text_size, contrast, system_dark } = self;
+        let AppearancePage { suite, draft, favorites, hidden_light, hidden_dark, can_favorite, size, text_size, contrast, system_dark } = self;
         let words = Env::of(ui).words::<AppearanceWords>();
         let themes = themes(suite);
         let mut held = Held::new(draft);
@@ -143,7 +160,9 @@ impl<'a> AppearancePage<'a> {
             for dark in [false, true] {
                 let (title, chosen) = if dark { (&words.dark_theme, &shown.theme_dark) } else { (&words.light_theme, &shown.theme_light) };
                 let favorites = can_favorite.then_some(favorites);
-                let row = ChipRow { title, dark, active: dark == dark_active, chosen: chosen.as_ref(), themes: &themes, favorites, words: &words };
+                let hidden = if dark { hidden_dark } else { hidden_light };
+                let row =
+                    ChipRow { title, dark, active: dark == dark_active, chosen: chosen.as_ref(), themes: &themes, hidden, favorites, words: &words };
                 let (picked, flipped) = row.show(ui);
                 if let Some(id) = picked {
                     *(if dark { &mut now.theme_dark } else { &mut now.theme_light }) = Some(id);
@@ -221,6 +240,8 @@ struct ChipRow<'a> {
     active: bool,
     chosen: Option<&'a ThemeId>,
     themes: &'a [ThemeDef],
+    /// Themes this row leaves out.
+    hidden: &'a [ThemeId],
     /// The favourite themes; `None` offers no favourites.
     favorites: Option<&'a [ThemeId]>,
     words: &'a AppearanceWords,
@@ -237,7 +258,7 @@ impl ChipRow<'_> {
         Field::new(self.title.clone()).id_salt(("chips", self.dark)).show(ui, |ui, _| {
             let group = RadioGroup::new(self.title.clone(), Bind::given(self.chosen.cloned())).id_salt("group").show(ui, |ui, _| {
                 Row::new().wrap(true).show(ui, |ui, _| {
-                    for theme in self.themes.iter().filter(|theme| fits(theme)) {
+                    for theme in self.themes.iter().filter(|theme| fits(theme) && !self.hidden.contains(&theme.id)) {
                         let Some(favorites) = self.favorites else {
                             ThemeChip::new(theme, self.dark).can_favorite(false).id_salt(theme.id.as_str()).show(ui);
                             continue;

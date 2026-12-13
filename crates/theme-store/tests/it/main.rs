@@ -38,3 +38,23 @@ fn an_app_with_its_own_appearance_shows_only_the_rows_it_keeps() {
         assert!(kept.by_label(label).is_some(), "the kept page keeps {label}");
     }
 }
+
+// A theme an app hides for one mode has no chip in that mode's row and keeps its chip in the other.
+#[trial]
+fn a_theme_hidden_for_one_mode_keeps_only_the_other_modes_chip() {
+    let theme = &builtins()[0];
+    assert_eq!(theme.variants, craft_theme::Variants::Both, "the first built-in theme has both modes");
+    let chips = |hidden: bool| {
+        let ids = if hidden { vec![theme.id.clone()] } else { Vec::new() };
+        let mut draft = SelectionChange::default();
+        let mut fixture = Fixture::new(move |ui| {
+            let client = SuiteClient::memory().view();
+            AppearancePage::new(&client, Bind::bound(&mut draft)).can_favorite(false).hidden_light(&ids).show(ui);
+        });
+        fixture.settle();
+        let tree = fixture.tree();
+        tree.keys().into_iter().filter(|key| tree.name_of(*key) == Some(theme.name.as_str())).count()
+    };
+    assert_eq!(chips(false), 2, "one chip in each row");
+    assert_eq!(chips(true), 1, "only the dark row's chip is left");
+}
