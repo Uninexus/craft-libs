@@ -383,7 +383,13 @@ fn show_cards<H: PreferencesModel + ?Sized>(
     out: &mut BodyOut,
 ) {
     Row::new().fill_width().show(ui, |ui, _| {
-        TextField::search(words.search_label.clone(), Bind::bound(&mut state.search)).placeholder(words.search_placeholder.clone()).show(ui);
+        // The cards are all on show, so there is no list to hand the keys to; driving the column keeps Enter in the
+        // field from reaching the window's OK.
+        let cards = ui.scope_id().with("cards");
+        TextField::search(words.search_label.clone(), Bind::bound(&mut state.search))
+            .placeholder(words.search_placeholder.clone())
+            .drives(cards)
+            .show(ui);
         if snap.searching {
             let env = Env::of(ui);
             let n = env.format().integer(snap.matches as u64);

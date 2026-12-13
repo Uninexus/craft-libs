@@ -260,3 +260,20 @@ fn the_search_shows_how_many_settings_match() {
     fixture.click(&search).type_text("snap").settle();
     assert!(fixture.texts().iter().any(|t| t.text == "1 match"), "{:?}", fixture.texts().iter().map(|t| &t.text).collect::<Vec<_>>());
 }
+
+#[trial]
+fn enter_in_the_search_field_keeps_the_window_of_cards_open() {
+    let closed = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = closed.clone();
+    let mut model = Model { side: "left".into() };
+    let mut state = PreferencesState::default();
+    let mut fixture = Fixture::new(move |ui| {
+        let out = PreferencesWindow::new(Bind::bound(&mut state)).layout(PreferencesLayout::Cards).embedded().show(ui, &mut model);
+        seen.set(seen.get() || out.closed.is_some());
+    });
+    fixture.room(egui::vec2(700.0, 900.0)).settle();
+    let search = fixture.by_label("Search settings").expect("the search field");
+    fixture.click(&search).type_text("snap").settle();
+    fixture.key(egui::Key::Enter, egui::Modifiers::NONE).settle();
+    assert!(!closed.get(), "Enter after a search is not OK");
+}
