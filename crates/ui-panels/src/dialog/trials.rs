@@ -440,3 +440,39 @@ fn body_buttons_stand_in_the_slot_the_body_keeps_and_keep_their_keys() {
     let (escaped, _) = run(Some(Key::Escape)).1;
     assert_eq!(escaped, Some(CloseReason::Escape), "Escape cancels");
 }
+
+#[trial]
+fn a_scrolling_dialog_with_a_leading_footer_control_keeps_its_buttons_inside() {
+    for width in [480.0_f32, 390.0] {
+        let mut frames = Frames::new();
+        frames.small_screen(egui::vec2(width, 520.0));
+        let mut ui = |ui: &mut Ui| {
+            let (mut open, mut on) = (true, true);
+            Dialog::new("Options")
+                .opened(Bind::bound(&mut open))
+                .footer(|ui, _| {
+                    Checkbox::new(Bind::bound(&mut on)).label("Preview").show(ui);
+                })
+                .buttons([FooterButton::new("Cancel", DialogRole::Cancel), FooterButton::new("OK", DialogRole::Accept)])
+                .show(ui, |ui, _| {
+                    for row in 0..60 {
+                        Text::new(format!("Row {row}")).show(ui);
+                    }
+                });
+        };
+        frames.idle(30, &mut ui);
+        let tree = frames.tree();
+        let rect = |role: Role, name: &str| {
+            tree.keys()
+                .into_iter()
+                .find(|key| tree.role_of(*key) == Some(role) && tree.name_of(*key) == Some(name))
+                .and_then(|key| tree.bounds_of(key))
+                .unwrap_or_else(|| panic!("no {name}"))
+        };
+        let dialog = rect(Role::DIALOG, "Options");
+        for (role, name) in [(Role::CHECK_BOX, "Preview"), (Role::BUTTON, "OK"), (Role::BUTTON, "Cancel")] {
+            let part = rect(role, name);
+            assert!(dialog.contains_rect(part), "at {width} wide {name} {part:?} is inside the dialog {dialog:?}");
+        }
+    }
+}

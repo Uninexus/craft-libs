@@ -624,6 +624,9 @@ impl FooterBar {
 
     fn show_footer_with<R>(mut self, ui: &mut Ui, mut leading: Option<impl FnMut(&mut Ui, &mut BodyCx<'_>) -> R>) -> (FooterOutput, Option<R>) {
         let content = std::mem::take(&mut self.content);
+        if leading.is_some() && !self.column && matches!(content, Content::Buttons(_)) {
+            self.props = self.props.layout(BodyLayout::row().align(RowAlign::SpaceBetween));
+        }
         let (enter, column, start) = (self.enter, self.column, self.start);
         let mut led = None;
         let shown = self.show(ui, |ui, bar| match &content {
@@ -706,10 +709,11 @@ impl FooterBar {
                     }
                 };
                 if let Some(leading) = leading.as_mut() {
-                    // The leading controls stand at the start edge of the buttons' line; the buttons fill the rest and
-                    // sit at the end edge.
-                    led = Some(leading(ui, bar));
-                    Row::new().fill_width().align(RowAlign::End).show(ui, |ui, _| place(ui, &mut shown));
+                    // The leading controls stand at the start edge of the buttons' line and the buttons at its end
+                    // edge. Each group takes its content's width and the bar spreads them: a row told to fill what
+                    // the controls leave ran past the bar under a body that scrolls.
+                    Row::new().show(ui, |ui, _| led = Some(leading(ui, bar)));
+                    Row::new().show(ui, |ui, _| place(ui, &mut shown));
                 } else {
                     place(ui, &mut shown);
                 }

@@ -77,6 +77,11 @@ impl Frames {
         self.screen = room.max(Self::SCREEN);
     }
 
+    /// The egui screen rect in every following frame, smaller than the default too: a window narrower than a dialog.
+    pub fn small_screen(&mut self, room: Vec2) {
+        self.screen = room;
+    }
+
     /// A fresh context with the runtime installed.
     pub fn new() -> Self {
         let mut frames = Self::uninstalled();
