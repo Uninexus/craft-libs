@@ -28,7 +28,7 @@
   "light": {
     "accent.border": "#6e80d8aa",
     "accent.soft": "#6e80d82c",
-    "accent.solid": "#6e80d8",
+    "accent.solid": "#5a6bc0",
     "accent.strong": "#5062be",
     "accent.text": "#2e3a92",
     "caption.close_hover": "#c83c48",
@@ -90,5 +90,12 @@
     "text.muted": "#d4d4e0",
     "text.normal": "#eeeef6",
     "text.on_accent": "#ffffff"
+  },
+  "apps": {
+    "pdfcraft": {
+      "light": {
+        "line.control_edge": "#85828f"
+      }
+    }
   }
 }

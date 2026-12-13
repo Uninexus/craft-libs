@@ -107,9 +107,11 @@
     "pdfcraft": {
       "light": {
         "accent.soft": "#e3ecfd",
+        "accent.hover": "#4576b8",
         "accent.solid": "#1b63e0",
         "accent.text": "#1755c4",
         "line.border": "#dadade",
+        "line.control_edge": "#8a8a91",
         "line.divider": "#e8e8eb",
         "state.hover": "#f0f0f3",
         "state.pressed": "#e4e4e9",
@@ -120,7 +122,7 @@
         "surface.panel": "#ffffff",
         "surface.raised": "#ffffff",
         "surface.sunken": "#ffffff",
-        "text.faint": "#6b6b73",
+        "text.faint": "#65656d",
         "text.muted": "#5e5e66",
         "text.normal": "#222226"
       },
@@ -129,6 +131,7 @@
         "accent.solid": "#4b8bf5",
         "accent.text": "#8cb6fa",
         "line.border": "#3c3c43",
+        "line.control_edge": "#7a7a82",
         "line.divider": "#333339",
         "state.hover": "#34343a",
         "state.pressed": "#3e3e45",

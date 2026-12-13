@@ -243,3 +243,36 @@ fn pdfcraft_field_edges_meet_the_non_text_minimum() {
         }
     }
 }
+
+/// PdfCraft offers a theme only in a mode where it meets standard contrast. These are the ones it offers; each
+/// also holds its field edges to the non-text minimum (WCAG 1.4.11).
+#[test]
+fn every_theme_pdfcraft_offers_passes_standard_contrast() {
+    let app = crate::AppId::parse("pdfcraft").unwrap();
+    let mut offered = Vec::new();
+    for theme in crate::builtins() {
+        for mode in [Mode::Light, Mode::Dark] {
+            let a = Appearance { mode, contrast: Contrast::Standard, size: Size::Comfortable, text_size: TextSize::default(), reduced_motion: false };
+            let r = resolve(theme, a, Some(&app));
+            if r.variant_used != mode || !r.warnings.is_empty() {
+                continue;
+            }
+            let c = r.tokens.color;
+            for ground in [c.surface.panel, c.surface.raised, c.surface.sunken] {
+                let edge = contrast_ratio(c.line.control_edge, ground);
+                assert!(edge >= 3.0, "{} {mode:?}: field edge contrast {edge}", theme.id.as_str());
+            }
+            offered.push((theme.id.as_str(), mode));
+        }
+    }
+    for wanted in [
+        ("craft.artcraft", Mode::Light),
+        ("craft.artcraft", Mode::Dark),
+        ("craft.classic", Mode::Light),
+        ("craft.graphite", Mode::Light),
+        ("craft.graphite", Mode::Dark),
+        ("craft.soft", Mode::Light),
+    ] {
+        assert!(offered.contains(&wanted), "{wanted:?} is not offered: {offered:?}");
+    }
+}

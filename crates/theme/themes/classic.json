@@ -57,10 +57,17 @@
     "surface.shadow": "#00000000",
     "surface.sunken": "#ffffff",
     "text.disabled": "#808080",
-    "text.faint": "#808080",
+    "text.faint": "#4a4a4a",
     "text.muted": "#404040",
     "text.normal": "#000000",
     "text.on_selected": "{text.on_accent}",
     "text.on_strong": "#000000"
+  },
+  "apps": {
+    "pdfcraft": {
+      "light": {
+        "line.control_edge": "#707070"
+      }
+    }
   }
 }
