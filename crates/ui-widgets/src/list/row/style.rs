@@ -44,6 +44,9 @@ pub struct ListRowStyle {
     #[style(text)]
     pub(super) cell_muted: TextLook,
 
+    /// The bar at the start edge of a selected list row (`selected_bar`), `stroke.heavy` wide.
+    pub(super) selected_bar: StyleColor,
+    pub(super) selected_bar_width: f32,
     /// The frame at the edge of each thumbnail's slot, around its picture: `line.frame`, `stroke.thin` wide.
     pub(super) thumb_frame: StyleColor,
     pub(super) thumb_frame_width: f32,
@@ -133,6 +136,20 @@ pub(super) fn selected_outline(cx: &StyleCx<'_>) -> Rgba {
     let shows = contrast_ratio(over(selected, panel), panel) >= min;
     let tint = selected.0[3] < 255;
     if tint || (high && !shows) { identifiable_outline(colors.line.control_edge, selected, &[panel], high) } else { Rgba::TRANSPARENT }
+}
+
+/// The bar at the start edge of a selected list row, for a theme whose selected fill does not show on the panel by
+/// itself: the selection is then told by shape and not by two near colours. Transparent where the fill shows.
+pub(super) fn selected_bar(cx: &StyleCx<'_>) -> Rgba {
+    let colors = &cx.tokens.color;
+    let high = cx.contrast() == Contrast::High;
+    let panel = colors.surface.panel;
+    let selected = colors.state.selected;
+    let min = if high { OUTLINE_MIN.1 } else { OUTLINE_MIN.0 };
+    if contrast_ratio(over(selected, panel), panel) >= min {
+        return Rgba::TRANSPARENT;
+    }
+    identifiable_outline(colors.accent.solid, selected, &[panel], high)
 }
 
 /// Which fill a flag rule paints.

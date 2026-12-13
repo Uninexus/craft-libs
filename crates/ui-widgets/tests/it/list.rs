@@ -1734,3 +1734,24 @@ fn page_down_on_a_control_in_a_row_pages_the_capped_list() {
     fixture.key(Key::PageDown, Modifiers::NONE).settle();
     assert!(!in_view(&fixture, "Layer 0") && in_view(&fixture, "Layer 8"), "PageDown on the row's control paged the rows");
 }
+
+/// A selected row whose fill barely differs from the panel carries a bar at its start edge, so the selection shows
+/// without telling two colours apart; a row that is not selected has none.
+#[trial]
+fn a_selected_row_is_marked_at_its_start_edge() {
+    use egui::Shape;
+    let bars = |selected: bool| {
+        let scene = move |ui: &mut egui::Ui| {
+            craft_ui::testing::show_as_only_item(ui, ListRow::new("Alpha").selected(selected));
+        };
+        let mut frames = craft_ui::testing::Frames::new();
+        frames.idle(4, scene);
+        frames
+            .frame_shapes(scene)
+            .iter()
+            .filter(|shape| matches!(shape, Shape::Rect(bar) if bar.fill.a() > 0 && bar.rect.width() > 0.0 && bar.rect.width() <= 6.0 && bar.rect.height() > 12.0))
+            .count()
+    };
+    assert_eq!(bars(false), 0, "a row that is not selected has no bar");
+    assert_eq!(bars(true), 1, "the selected row has one bar");
+}

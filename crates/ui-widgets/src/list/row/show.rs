@@ -4,7 +4,7 @@ use super::ListRowStyleKey;
 use super::output::{RowEvent, RowOutput};
 use super::paint::draw_clip_arrow;
 use super::placement::{Placed, Sizes, StatusMeasure, action_link, lead_run};
-use super::style::{FillKey, ListRowStyle, RowForm, fill_of, hued_ink, quiet_row_ink, row_ink_of, selected_outline};
+use super::style::{FillKey, ListRowStyle, RowForm, fill_of, hued_ink, quiet_row_ink, row_ink_of, selected_bar, selected_outline};
 use super::thumb::{RowThumb, target_at};
 use super::trailing::{HostedSize, TrailingFace, TrailingItem, TrailingPart, below_key, cell_key, field_key};
 use super::{HueTarget, ListRow, RowDragSpot, RowInk};
@@ -16,7 +16,7 @@ use crate::controls::disclosure::Disclosure;
 use crate::display::Progress;
 use crate::list::toggle::{ToggleFace, ToggleState};
 use crate::list::words::ListWords;
-use crate::primitives::{DocRun, DocText, RectSide, RuleKind, StrokeWidth, TextRun, Wrap, glyph};
+use crate::primitives::{DocRun, DocText, PaintShape, RectSide, RuleKind, StrokeWidth, TextRun, Wrap, glyph};
 use crate::runtime::commands::FireSource;
 use crate::runtime::env::{Label, WordTemplate};
 use crate::style::{DataColor, Flags, IconLook, StyleColor, StyleCx, SurfaceLook, TextLook, UiTokens};
@@ -111,6 +111,8 @@ impl Component for ListRow<'_> {
             cell: TextLook::new(role, ink(base)),
             cell_muted: TextLook::new(role, ink(muted)),
 
+            selected_bar: c(if form == RowForm::List { selected_bar(cx) } else { clear }),
+            selected_bar_width: tokens.stroke.heavy,
             thumb_frame: c(colors.line.frame),
             thumb_frame_width: tokens.stroke.thin,
             separator: crate::display::divider::SeparatorRule::of(cx),
@@ -543,8 +545,14 @@ impl Component for ListRow<'_> {
         let widths = self.widths(sizes, &|run| ui.draw().layout(run, f32::INFINITY).size().x);
         let placed = self.place(sizes, &widths, rect, rtl);
         self.label_rect = placed.label;
+        let selected = cx.resolved.selected == Some(true) || cx.env.facts_of(cx.id).is_some_and(|facts| facts.flags.contains(Flags::SELECTED));
         {
             let draw = ui.draw();
+            if selected && style.selected_bar.0.a() > 0 {
+                let width = style.selected_bar_width;
+                let x = if rtl { rect.right() - width..=rect.right() } else { rect.left()..=rect.left() + width };
+                draw.fill(&PaintShape::Rect(Rect::from_x_y_ranges(x, rect.y_range()), CornerRadius::ZERO), style.selected_bar);
+            }
             if self.layer && self.divider_below {
                 draw.edge_rule(RuleKind::Divider, rect, RectSide::Bottom);
             }
