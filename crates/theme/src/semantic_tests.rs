@@ -276,3 +276,25 @@ fn every_theme_pdfcraft_offers_passes_standard_contrast() {
         assert!(offered.contains(&wanted), "{wanted:?} is not offered: {offered:?}");
     }
 }
+
+/// PdfCraft draws links ("View more", a tile's "Use now") in `accent.solid` on panels, cards and hovered cards.
+#[test]
+fn pdfcraft_links_meet_the_text_minimum() {
+    let app = crate::AppId::parse("pdfcraft").unwrap();
+    for (id, mode) in [
+        ("craft.artcraft", Mode::Light),
+        ("craft.artcraft", Mode::Dark),
+        ("craft.classic", Mode::Light),
+        ("craft.graphite", Mode::Light),
+        ("craft.graphite", Mode::Dark),
+        ("craft.soft", Mode::Light),
+    ] {
+        let theme = crate::builtins().iter().find(|t| t.id.as_str() == id).unwrap();
+        let a = Appearance { mode, contrast: Contrast::Standard, size: Size::Comfortable, text_size: TextSize::default(), reduced_motion: false };
+        let c = resolve(theme, a, Some(&app)).tokens.color;
+        for (name, ground) in [("panel", c.surface.panel), ("raised", c.surface.raised)] {
+            let ratio = contrast_ratio(c.accent.solid, ground);
+            assert!(ratio >= 4.5, "{id} {mode:?}: link contrast {ratio} on {name}");
+        }
+    }
+}

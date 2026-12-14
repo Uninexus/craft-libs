@@ -31,6 +31,7 @@ use crate::sections::{HeaderStrength, Section};
 use crate::style::{Corners, DataColor, StyleCx, SurfaceKind, SurroundLook, TypeRole};
 use crate::tile_grid::{CaptionPlace, GridZoom, Tile, TileGrid};
 use craft_behavior::{DisplayOrder, IconId, ItemSource, Proposal, SelectionChange, keyed};
+use craft_theme::contrast::contrast_ratio;
 use craft_theme::variant::{CustomVariant, Emphasis, RadiusStep, Tone, VariantLook};
 use craft_theme::{Rgba, Tokens, Variant};
 use egui::{CornerRadius, Rect, Response, Ui, Vec2, pos2, vec2};
@@ -895,6 +896,12 @@ fn home_edge(tokens: &Tokens) -> Rgba {
     if color.line.divider == color.surface.canvas { color.text.faint } else { color.line.divider }
 }
 
+/// Whether muted ink meets the text minimum on the canvas surround, which a notice on the page is drawn over.
+/// A theme with a mid-grey surround (Classic) gets the normal ink there instead.
+fn muted_reads_on_canvas(tokens: &Tokens) -> bool {
+    contrast_ratio(tokens.color.text.muted, tokens.color.surface.canvas) >= 4.5
+}
+
 fn home_new_look(tokens: &Tokens) -> VariantLook {
     Variant::PRIMARY.resolve(tokens).radius(RadiusStep::Control)
 }
@@ -1305,7 +1312,11 @@ fn pinned_section(page: &Page<'_>, ui: &mut Ui, folders: &[PinnedFolder]) {
                 }
             }
             if folders.is_empty() {
-                let _ = Notice::new(Tone::Neutral, words.no_pinned.clone()).layout(NoticeLayout::Centred).show(ui);
+                if muted_reads_on_canvas(&page.env.tokens) {
+                    let _ = Notice::new(Tone::Neutral, words.no_pinned.clone()).layout(NoticeLayout::Centred).show(ui);
+                } else {
+                    let _ = Text::new(words.no_pinned.clone()).show(ui);
+                }
                 return;
             }
             let out = List::<PinnedKey>::new(words.pinned.clone())

@@ -94,6 +94,7 @@
   "apps": {
     "pdfcraft": {
       "light": {
+        "accent.solid": "#4f5fb0",
         "line.control_edge": "#85828f"
       }
     }
